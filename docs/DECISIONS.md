@@ -134,7 +134,7 @@ completed. Core calculates it, and D048 of `fbf-core` has the reasons and the me
 
 **Decision:** A study with more configurations than `max_configurations` is refused with 422 before they are
 built. The default is 10,000, which the owner chose. A configuration is one combination of the parameters;
-cohorts and simulations are not limited. A run that was accepted is not checked again.
+cohorts and simulations are not limited. Core also limits the size of the texts in a configuration. A run that was accepted is not checked again.
 
 **Why:** Core builds every configuration to open a study, so a mistake could use all the memory: 11 million,
 from a definition of 54 KB, need more than 3 GiB. The largest article study has 3,780. A search for a rate has

@@ -1,6 +1,6 @@
 # 004 - Run Withdrawal-Rate Searches
 
-- **Status:** approved
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** high
 - **Created:** 2026-12-29
@@ -44,6 +44,9 @@ The rate is a multiple of the step, such as 0.043, and not a point of the bisect
 A search through the API gives the same rates as `SWROptimizer`, within the precision.
 
 ## Acceptance criteria
-- [ ] A search returns a UUID at once, and can be paused, cancelled, and resumed
-- [ ] Decision recorded
-- [ ] Automated test
+- [x] A search returns a UUID at once, and can be paused, cancelled, and resumed
+- [x] Decision recorded
+- [x] Automated test
+
+## Resolution
+Approved by the owner on 2026-12-29 with a precision of 0.001, so there is no second study: D006.

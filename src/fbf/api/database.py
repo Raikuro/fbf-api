@@ -103,9 +103,9 @@ def _reporting_connection(database_url: str) -> type[psycopg.Connection]:
     return ReportingConnection
 
 
-def connect(settings: Settings) -> psycopg.Connection:
+def connect(database_url: str) -> psycopg.Connection:
     """Open an autocommit connection, creating or checking the tables."""
-    connection = psycopg.connect(settings.database_url, autocommit=True, connect_timeout=10)
+    connection = psycopg.connect(database_url, autocommit=True, connect_timeout=10)
     try:
         prepare_schema(connection)
     except BaseException:

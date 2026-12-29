@@ -3,13 +3,11 @@
 Where things stand now. The coordinator rewrites this file at the end of each block and always before
 stopping. It holds one current state, not a log: Git keeps earlier ones.
 
-- **Done last:** the service, complete: storage, queue, workers, HTTP, and trajectories.
+- **Done last:** the limit of configurations (D007), the configuration file (D008), and the answer to
+  withdrawal-rate searches (D006).
 - **In progress:** nothing.
-- **Waiting for the owner:** the limit of card [003](improvements/003-limit-configurations.md), and whether card
-  [004](improvements/004-withdrawal-rate-searches.md), which is approved, runs a search as a study. The repository
-  has no remote yet: creating it on GitHub needs the owner's approval.
-- **Next step:** card 004, and then the order of work in `../fbf-core/docs/ROADMAP.md`. The clients cannot move
-  their withdrawal-rate searches here before it.
+- **Waiting for the owner:** the repository has no remote yet: creating it on GitHub needs the owner's approval.
+- **Next step:** the order of work in `../fbf-core/docs/ROADMAP.md`. The clients are next.
 
 ## Known test failures
 

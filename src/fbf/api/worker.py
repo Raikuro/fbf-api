@@ -1,7 +1,8 @@
 """A worker process: runs the batches of one run, one after another, until none is queued.
 
-The supervisor starts it as ``python -m fbf.api.worker <run> <worker> <supervisor pid>``. It can be
-killed at any time: the database then ends its transaction, and the supervisor returns its batch.
+The supervisor starts it as ``python -m fbf.api.worker <run> <worker> <supervisor pid> <data
+directory>``. It can be killed at any time: the database then ends its transaction, and the
+supervisor returns its batch.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import os
 import resource
 import signal
 import sys
+from pathlib import Path
 from uuid import UUID
 
 import psycopg
@@ -19,7 +21,6 @@ from fbf.core import OpenStudy, run_cohort_batch
 from fbf.api.database import connect
 from fbf.api.queue import BatchLost, claim_batch, fail_batch, save_batch
 from fbf.api.runs import get_run, open_run_study
-from fbf.api.settings import Settings
 
 _PR_SET_PDEATHSIG = 1
 
@@ -51,7 +52,7 @@ def _describe(error: Exception, worker_bytes: int) -> str:
     return text
 
 
-def work(connection: psycopg.Connection, settings: Settings, run: UUID, worker: UUID) -> None:
+def work(connection: psycopg.Connection, data_dir: Path, run: UUID, worker: UUID) -> None:
     """Run batches until none is queued, the run stops, or this worker loses its batch."""
     worker_bytes = get_run(connection, run).estimate.batch_bytes
     # Private memory only. The files of the libraries are shared by all the workers (D003).
@@ -62,7 +63,7 @@ def work(connection: psycopg.Connection, settings: Settings, run: UUID, worker: 
         try:
             # After a claim, so a study that kills its worker counts as a death of the batch.
             if study is None:
-                study = open_run_study(connection, run, settings.data_dir)
+                study = open_run_study(connection, run, data_dir)
             save_batch(connection, batch, run_cohort_batch(study, batch.cohorts))
         except BatchLost:
             return
@@ -77,13 +78,12 @@ def work(connection: psycopg.Connection, settings: Settings, run: UUID, worker: 
 
 
 def main(arguments: list[str]) -> None:
-    run, worker, supervisor_pid = arguments
+    run, worker, supervisor_pid, data_dir = arguments
     _die_with_supervisor(int(supervisor_pid))
     # The supervisor blocks the signals that it waits for, and a new process inherits that.
     signal.pthread_sigmask(signal.SIG_SETMASK, [])
-    settings = Settings.load()
-    with connect(settings) as connection:
-        work(connection, settings, UUID(run), UUID(worker))
+    with connect(os.environ["FBF_API_DATABASE_URL"]) as connection:
+        work(connection, Path(data_dir), UUID(run), UUID(worker))
 
 
 if __name__ == "__main__":

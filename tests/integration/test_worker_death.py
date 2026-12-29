@@ -102,9 +102,23 @@ def test_a_worker_ends_if_its_supervisor_died_before_it_started(
             str(uuid4()),
             str(uuid4()),
             str(supervisor_pid),
+            str(settings.data_dir),
         ],
         capture_output=True,
         text=True,
         env=service_environment(settings, tmp_path),
     )
     assert (ended.returncode, ended.stderr.strip()) == (1, "the supervisor has died")
+
+
+def test_a_change_of_the_configuration_file_does_not_reach_a_running_supervisor(
+    connection: psycopg.Connection,
+    settings: Settings,
+    start_supervisor: StartSupervisor,
+    tmp_path: Path,
+) -> None:
+    start_supervisor().wait_for_log("ready")
+    (file,) = tmp_path.glob("fbf-api-*.toml")
+    file.write_text("port = ")
+    run = create_run(connection, small_study(), settings)
+    wait_for_state(connection, run, "completed")

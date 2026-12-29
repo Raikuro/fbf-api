@@ -1,5 +1,5 @@
-# Configuration of fbf-api. The server, the supervisor, and the workers read this file.
-# Restart `fbf-api serve` and `fbf-api work` after changing it.
+# Configuration of fbf-api. `fbf-api serve` and `fbf-api work` read this file when they start:
+# restart both after changing it.
 #
 # The address of the database is not here, because it holds the password: it is in the
 # environment variable FBF_API_DATABASE_URL.

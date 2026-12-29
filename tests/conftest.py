@@ -38,7 +38,7 @@ def settings(database_url: str) -> Settings:
 
 @pytest.fixture
 def connection(settings: Settings) -> Iterator[psycopg.Connection]:
-    with connect(settings) as connection:
+    with connect(settings.database_url) as connection:
         yield connection
 
 

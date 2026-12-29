@@ -1,6 +1,6 @@
 # 003 - Limit the Configurations of a Study
 
-- **Status:** proposed
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-29
@@ -36,6 +36,10 @@ A limit that is too low would refuse a study that can run. The setting raises it
 - Every shipped study is accepted with the default limit.
 
 ## Acceptance criteria
-- [ ] A definition of 1 MiB cannot make the server use more than a fixed amount of memory
-- [ ] Every shipped study of `fbf-core` and `fbf-cli` is accepted
-- [ ] Automated test
+- [x] A definition of 1 MiB cannot make the server use more than a fixed amount of memory
+- [x] Every shipped study of `fbf-core` and `fbf-cli` is accepted
+- [x] Automated test
+
+## Resolution
+Approved by the owner on 2026-12-29 with a limit of 10,000, in a configuration file: D007 and D008. Core also
+limits the size of the parameters.

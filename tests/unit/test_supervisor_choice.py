@@ -29,7 +29,9 @@ def choose(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(
         supervisor,
         "_start_worker",
-        lambda run, worker_id: SimpleNamespace(run=run.uuid, memory_bytes=run.worker_bytes),
+        lambda run, worker_id, data_dir: SimpleNamespace(
+            run=run.uuid, memory_bytes=run.worker_bytes
+        ),
     )
 
     def choose(

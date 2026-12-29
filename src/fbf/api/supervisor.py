@@ -10,6 +10,7 @@ import sys
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from tempfile import TemporaryFile
 from typing import IO
 from uuid import UUID, uuid4
@@ -72,7 +73,7 @@ def supervise(settings: Settings) -> None:
 
 
 def _connect(settings: Settings) -> psycopg.Connection:
-    connection = connect(settings)
+    connection = connect(settings.database_url)
     if not take_supervisor_lock(connection):
         connection.close()
         raise SupervisorRunning
@@ -235,13 +236,13 @@ def _start_workers(
             ):
                 break
             worker_id = uuid4()
-            workers[worker_id] = _start_worker(run, worker_id)
+            workers[worker_id] = _start_worker(run, worker_id, settings.data_dir)
             alive += 1
         if alive < run.unfinished_batches:
             return
 
 
-def _start_worker(run: ActiveRun, worker_id: UUID) -> _Worker:
+def _start_worker(run: ActiveRun, worker_id: UUID, data_dir: Path) -> _Worker:
     """Start a new interpreter, which inherits no connection, in its own session, so Ctrl+C in the
     terminal reaches only the supervisor."""
     errors = TemporaryFile()  # noqa: SIM115 - closed when the worker ends
@@ -254,6 +255,8 @@ def _start_worker(run: ActiveRun, worker_id: UUID) -> _Worker:
             str(run.uuid),
             str(worker_id),
             str(os.getpid()),
+            # Not read again from the file, which may have changed since the supervisor started.
+            str(data_dir),
         ],
         env=os.environ | _ONE_THREAD,
         stdin=subprocess.DEVNULL,

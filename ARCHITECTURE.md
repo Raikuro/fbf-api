@@ -34,7 +34,8 @@ batch, calculates trajectories, and finds the highest withdrawal rate of a compl
 The server and the supervisor share only the database, so either can restart without the other. A run
 sent while there is no supervisor stays `queued`.
 
-The three read the same settings, listed in [`README.md`](README.md#settings).
+The server and the supervisor read the same settings when they start, and the supervisor gives its workers what they
+need. They are listed in [`README.md`](README.md#settings).
 
 ## 3. Modules
 

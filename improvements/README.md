@@ -8,7 +8,7 @@ approves it. Delete a card once it is `done` or `discarded`; Git keeps its text.
 
 | Card | Status | Priority |
 |---|---|---|
-| [003 - Limit the configurations of a study](003-limit-configurations.md) | proposed | medium |
-| [004 - Run withdrawal-rate searches](004-withdrawal-rate-searches.md) | approved | high |
+| [003 - Limit the configurations of a study](003-limit-configurations.md) | done | medium |
+| [004 - Run withdrawal-rate searches](004-withdrawal-rate-searches.md) | done | high |
 
 The next number is 005.

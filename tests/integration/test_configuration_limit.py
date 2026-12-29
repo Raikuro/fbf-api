@@ -93,3 +93,14 @@ def test_a_body_of_one_mebibyte_does_not_use_the_memory_of_the_computer(
             assert response.json()["error"]["code"] == "too_many_configurations"
             assert time.monotonic() - start < 10
         assert server.poll() is None
+
+
+def test_large_parameters_are_refused_within_the_limit(settings: Settings) -> None:
+    payload = json.loads(shipped_study("ern_part20.yaml").definition.to_text())
+    entry = payload["config"]["explicit_configurations"][0]
+    with TestClient(create_app(settings), base_url=_BASE_URL) as client:
+        for extra in ({f"k{index}": 0 for index in range(50_000)}, {"note": "x" * 900_000}):
+            payload["config"]["explicit_configurations"] = [entry | extra]
+            response = _post(client, "/runs", json.dumps(payload))
+            assert response.status_code == 400, response.text[:500]
+            assert response.json()["error"]["code"] == "invalid_definition"

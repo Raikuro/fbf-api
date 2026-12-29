@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable
+from pathlib import Path
 from tempfile import TemporaryFile
 from typing import Any
 from uuid import UUID
@@ -50,7 +51,7 @@ class _Rounds:
 def rounds(
     connection: psycopg.Connection, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> _Rounds:
-    def start(run: ActiveRun, worker_id: UUID) -> supervisor._Worker:
+    def start(run: ActiveRun, worker_id: UUID, data_dir: Path) -> supervisor._Worker:
         process: Any = _Process()
         return supervisor._Worker(run.uuid, run.worker_bytes, process, TemporaryFile())
 

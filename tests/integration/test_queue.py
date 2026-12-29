@@ -51,7 +51,7 @@ def test_workers_that_claim_at_once_never_take_the_same_batch(
 
     def claim_all(_: int) -> list[int]:
         claimed = []
-        with connect(settings) as own:
+        with connect(settings.database_url) as own:
             while (batch := claim_batch(own, run.uuid, uuid4())) is not None:
                 claimed.append(batch.index)
         return claimed
@@ -189,13 +189,13 @@ def test_changes_at_once_do_not_block_each_other(
         return stop.is_set() or get_run(own, run.uuid).state == "completed"
 
     def work(_: int) -> None:
-        with connect(settings) as own:
+        with connect(settings.database_url) as own:
             while not finished(own):
                 _work_once(own, study, run, results)
 
     def disturb(seed: int) -> None:
         chance = random.Random(seed)
-        with connect(settings) as own:
+        with connect(settings.database_url) as own:
             while not finished(own):
                 try:
                     chance.choice((pause_run, resume_run, resume_run))(own, run.uuid)
