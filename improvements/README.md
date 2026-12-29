@@ -8,7 +8,7 @@ approves it. Delete a card once it is `done` or `discarded`; Git keeps its text.
 
 | Card | Status | Priority |
 |---|---|---|
-| [001 - Store runs in PostgreSQL](001-store-runs-postgresql.md) | in progress | high |
-| [002 - Run studies in the background](002-run-studies-in-background.md) | in progress | high |
+| [003 - Limit the configurations of a study](003-limit-configurations.md) | proposed | medium |
+| [004 - Run withdrawal-rate searches](004-withdrawal-rate-searches.md) | proposed | high |
 
-The next number is 003.
+The next number is 005.
