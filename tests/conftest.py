@@ -11,7 +11,7 @@ from psycopg.conninfo import make_conninfo
 
 from fbf.api.database import connect
 from fbf.api.settings import Settings
-from tests.support import DATA_DIR, SupervisorProcess
+from tests.support import DATA_DIR, SupervisorProcess, service_environment
 
 
 @pytest.fixture
@@ -69,12 +69,8 @@ def start_supervisor(settings: Settings, tmp_path: Path) -> Iterator[StartSuperv
             "    return run_cohort_batch(study, cohorts)\n"
             "fbf.core.run_cohort_batch = run_with_fault\n"
         )
-        environment = os.environ | {
-            "PYTHONPATH": f"{shim}:{os.environ['PYTHONPATH']}",
-            "FBF_API_DATABASE_URL": settings.database_url,
-            "FBF_API_DATA_DIR": str(settings.data_dir),
-            "FBF_API_MEMORY_LIMIT_MB": str(settings.memory_limit_bytes // 2**20),
-            "FBF_API_MAX_WORKERS": str(settings.max_workers),
+        environment = service_environment(settings, tmp_path) | {
+            "PYTHONPATH": f"{shim}:{os.environ['PYTHONPATH']}"
         }
         supervisor = SupervisorProcess(environment, tmp_path / f"supervisor-{len(started)}.log")
         started.append(supervisor)

@@ -11,7 +11,7 @@ import httpx
 from psycopg.conninfo import conninfo_to_dict
 
 from fbf.api.settings import Settings
-from tests.support import free_port, server_environment, server_process, wait_for_health
+from tests.support import free_port, server_process, service_environment, wait_for_health
 
 _PASSWORD = "hunter2-in-the-url"
 
@@ -34,7 +34,9 @@ def test_an_unexpected_error_is_logged_once_without_the_password(
         "fbf.api.runs.get_run = get_run\n"
     )
     port = free_port()
-    environment = server_environment(replace(settings, database_url=url), port)
+    environment = service_environment(
+        replace(settings, database_url=url, port=port), tmp_path
+    )
     environment["PYTHONPATH"] = f"{shim}:{os.environ['PYTHONPATH']}"
     log = tmp_path / "serve.log"
     with server_process("serve", environment, log):

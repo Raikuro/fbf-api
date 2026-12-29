@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -21,6 +22,7 @@ from fbf.core import (
     UnitOutcome,
     __version__ as core_version,
     estimate_memory,
+    highest_withdrawal_rates,
     open_study,
     plan_workers,
     split_cohorts,
@@ -35,6 +37,13 @@ type RunState = Literal["queued", "running", "paused", "completed", "failed", "c
 type ParameterValue = int | bool | str
 
 _LAST_CONFIGURATION = 2**31 - 1  # the largest integer of the column
+
+
+class RunIncomplete(Exception):
+    """The answer needs every result of a run that has not completed."""
+
+    def __init__(self, uuid: UUID, state: str) -> None:
+        super().__init__(f"run {uuid} is {state}, and its rates are known when it is completed")
 
 
 class RunNotFound(Exception):
@@ -89,6 +98,21 @@ class ConfigurationSummary:
     lowest_final_wealth: Money
     median_final_wealth: Money
     highest_final_wealth: Money
+
+
+@dataclass(frozen=True, slots=True)
+class RunHighestRate:
+    """Highest rate that reaches a target, for one combination of the other parameters.
+
+    ``successes`` are those of that rate, out of ``simulations``.
+    """
+
+    parameters: Mapping[str, ParameterValue]
+    withdrawal_rate: Decimal | None
+    next_rate: Decimal | None
+    configuration_index: int | None
+    simulations: int
+    successes: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -386,6 +410,37 @@ def summarize_results(connection: psycopg.Connection, uuid: UUID) -> RunSummary:
             )
             for index, simulations, successes, lowest, median, highest in rows
         ),
+    )
+
+
+def find_highest_rates(
+    connection: psycopg.Connection, uuid: UUID, target: Decimal
+) -> tuple[RunHighestRate, ...]:
+    """Return the highest withdrawal rates of a completed run that reach a target (D006)."""
+    run = get_run(connection, uuid)
+    if run.state != "completed":
+        raise RunIncomplete(uuid, run.state)
+    configurations = get_configurations(connection, uuid)
+    cohorts = len(get_cohorts(connection, uuid))
+    successes = [0] * len(configurations)
+    for index, count in connection.execute(
+        "SELECT configuration_index, count(*) FROM outcomes"
+        " WHERE run_id = %s AND success GROUP BY configuration_index",
+        [_run_id(connection, uuid)],
+    ):
+        successes[index] = count
+    return tuple(
+        RunHighestRate(
+            parameters={name: _parameter(value) for name, value in found.parameters.items()},
+            withdrawal_rate=found.withdrawal_rate,
+            next_rate=found.next_rate,
+            configuration_index=found.configuration_index,
+            simulations=cohorts,
+            successes=(
+                None if found.configuration_index is None else successes[found.configuration_index]
+            ),
+        )
+        for found in highest_withdrawal_rates(configurations, successes, cohorts, target)
     )
 
 

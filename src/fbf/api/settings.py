@@ -1,20 +1,25 @@
-"""Settings of the service, read from environment variables."""
+"""Settings of the service, read from its configuration file and the environment."""
 
 from __future__ import annotations
 
 import os
+import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
 
+_DEFAULT_FILE = "fbf-api.toml"
 _DEFAULT_PORT = 8765
+_DEFAULT_MAX_CONFIGURATIONS = 10_000
+_NAMES = {"data_dir", "port", "max_configurations", "memory_limit_mb", "max_workers"}
 
 
 class SettingsError(ValueError):
-    """An environment variable is missing or invalid."""
+    """A setting is missing or invalid."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,21 +32,30 @@ class Settings:
     memory_limit_bytes: int
     max_workers: int
     port: int
+    max_configurations: int = _DEFAULT_MAX_CONFIGURATIONS
 
     @classmethod
-    def from_environment(cls, environment: Mapping[str, str] = os.environ) -> Settings:
-        """Read the ``FBF_API_*`` variables, raising ``SettingsError`` for a wrong one."""
+    def load(cls, environment: Mapping[str, str] = os.environ) -> Settings:
+        """Read the configuration file, and the database URL from the environment.
+
+        The file is ``FBF_API_CONFIG``, or ``fbf-api.toml`` in the current directory. Raises
+        ``SettingsError`` for a wrong setting.
+        """
+        database_url = _database_url(environment)
+        path = Path(environment.get("FBF_API_CONFIG") or _DEFAULT_FILE)
+        values = _read(path)
         return cls(
-            database_url=_database_url(environment),
-            data_dir=_data_dir(environment),
+            database_url=database_url,
+            data_dir=_data_dir(values, path),
             memory_limit_bytes=_positive(
-                environment, "FBF_API_MEMORY_LIMIT_MB", _physical_memory_bytes() // 2 // 2**20
+                values, "memory_limit_mb", _physical_memory_bytes() // 2 // 2**20
             )
             * 2**20,
-            max_workers=_positive(
-                environment, "FBF_API_MAX_WORKERS", os.process_cpu_count() or 1
+            max_workers=_positive(values, "max_workers", os.process_cpu_count() or 1),
+            port=_port(values),
+            max_configurations=_positive(
+                values, "max_configurations", _DEFAULT_MAX_CONFIGURATIONS
             ),
-            port=_port(environment),
         )
 
 
@@ -49,15 +63,29 @@ def _physical_memory_bytes() -> int:
     return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
 
 
-def _required(environment: Mapping[str, str], name: str) -> str:
-    value = environment.get(name, "")
-    if not value:
-        raise SettingsError(f"{name} is not set")
-    return value
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        values = tomllib.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise SettingsError(
+            f"cannot read the configuration file {path.absolute()}: {error.strerror}. "
+            "Set FBF_API_CONFIG to its path"
+        ) from error
+    except ValueError as error:  # also text that is not UTF-8
+        raise SettingsError(f"{path} is not a valid TOML file: {error}") from error
+    unknown = sorted(values.keys() - _NAMES)
+    if unknown:
+        raise SettingsError(
+            f"{path} has an unknown setting, {unknown[0]!r}. The settings are "
+            + ", ".join(sorted(_NAMES))
+        )
+    return values
 
 
 def _database_url(environment: Mapping[str, str]) -> str:
-    url = _required(environment, "FBF_API_DATABASE_URL")
+    url = environment.get("FBF_API_DATABASE_URL", "")
+    if not url:
+        raise SettingsError("FBF_API_DATABASE_URL is not set")
     try:
         conninfo_to_dict(url)
     except psycopg.Error:
@@ -69,24 +97,25 @@ def _database_url(environment: Mapping[str, str]) -> str:
     return url
 
 
-def _data_dir(environment: Mapping[str, str]) -> Path:
-    path = Path(_required(environment, "FBF_API_DATA_DIR"))
+def _data_dir(values: Mapping[str, Any], file: Path) -> Path:
+    value = values.get("data_dir")
+    if not isinstance(value, str) or not value:
+        raise SettingsError("data_dir must be the path of a directory, in quotes")
+    path = file.absolute().parent / value
     if not path.is_dir():
-        raise SettingsError(f"FBF_API_DATA_DIR is not a directory: {path}")
+        raise SettingsError(f"data_dir is not a directory: {path}")
     return path.resolve()
 
 
-def _positive(environment: Mapping[str, str], name: str, default: int) -> int:
-    text = environment.get(name, "")
-    if not text:
-        return default
-    if not (text.isascii() and text.isdigit()) or int(text) == 0:
-        raise SettingsError(f"{name} must be a positive whole number, not {text!r}")
-    return int(text)
+def _positive(values: Mapping[str, Any], name: str, default: int) -> int:
+    value = values.get(name, default)
+    if type(value) is not int or value <= 0:
+        raise SettingsError(f"{name} must be a positive whole number, not {value!r}")
+    return value
 
 
-def _port(environment: Mapping[str, str]) -> int:
-    port = _positive(environment, "FBF_API_PORT", _DEFAULT_PORT)
+def _port(values: Mapping[str, Any]) -> int:
+    port = _positive(values, "port", _DEFAULT_PORT)
     if port > 65535:
-        raise SettingsError(f"FBF_API_PORT must be at most 65535, not {port}")
+        raise SettingsError(f"port must be at most 65535, not {port}")
     return port

@@ -39,22 +39,25 @@ export FBF_API_DATABASE_URL="postgresql://fbf:your-password@127.0.0.1:5432/fbf"
 
 ## Settings
 
-The server, the supervisor, and the workers read the same environment variables:
+[`fbf-api.toml`](fbf-api.toml) holds the settings, and explains each one. The commands read it from the
+current directory, or from the path in `FBF_API_CONFIG`. Restart both after changing it.
 
-| Variable | Default | Meaning |
+| Setting | Default | Meaning |
 |---|---|---|
-| `FBF_API_DATABASE_URL` | required | PostgreSQL URL, with its password |
-| `FBF_API_DATA_DIR` | required | Directory with the datasets of Core |
-| `FBF_API_MEMORY_LIMIT_MB` | half of the physical memory | MiB for all the workers together |
-| `FBF_API_MAX_WORKERS` | processors available to the process | Workers at one time |
-| `FBF_API_PORT` | 8765 | Port of the server |
+| `data_dir` | required | Directory with the datasets of Core |
+| `port` | 8765 | Port of the server |
+| `max_configurations` | 10,000 | Largest number of configurations of a study (D007) |
+| `memory_limit_mb` | half of the physical memory | MiB for all the workers together |
+| `max_workers` | processors available to the process | Workers at one time |
+
+The database URL is not in the file, because it holds the password. It is in the environment variable
+`FBF_API_DATABASE_URL`.
 
 ## Run
 
 Start one supervisor to run the queued studies, and the server to answer HTTP:
 
 ```bash
-export FBF_API_DATA_DIR="../fbf-core/data/inputs/ern"
 .venv/bin/fbf-api work   # in one terminal
 .venv/bin/fbf-api serve  # in another terminal
 ```
@@ -105,3 +108,14 @@ curl -sS "http://127.0.0.1:8765/runs/$uuid/trajectories?configuration_index=0&fi
 
 Money and other decimal values are strings in JSON. Times are ISO 8601 with a time zone. To only see
 the size and memory plan of a study, send the same body to `POST /estimates`.
+
+## Highest Withdrawal Rate
+
+To find the highest withdrawal rate that a share of the cohorts survives, send a study with the rates to
+test, such as 0, 0.001, ... 0.1. When it is completed, ask for any target:
+
+```bash
+curl -sS "http://127.0.0.1:8765/runs/$uuid/highest-rates?target=0.95"
+```
+
+There is one answer for each combination of the other parameters. The precision is the step between the rates.

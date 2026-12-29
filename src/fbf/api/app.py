@@ -8,6 +8,7 @@ import re
 import threading
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
+from decimal import Decimal
 from functools import partial
 from typing import Annotated, Any
 from uuid import UUID
@@ -21,6 +22,7 @@ from fbf.core import (
     OpenStudy,
     StudyDefinition,
     __version__ as core_version,
+    count_configurations,
     estimate_memory,
     open_study,
     plan_workers,
@@ -33,12 +35,14 @@ from fbf.api import __version__
 from fbf.api.answers import (
     EstimateAnswer,
     HealthAnswer,
+    HighestRatesAnswer,
     OutcomePageAnswer,
     ResultsAnswer,
     RunAnswer,
     RunPageAnswer,
     TrajectoriesAnswer,
     error_answer,
+    highest_rates_answer,
     outcome_answer,
     results_answer,
     run_answer,
@@ -47,12 +51,14 @@ from fbf.api.answers import (
 from fbf.api.database import SchemaError, create_pool, prepare_schema, redact
 from fbf.api.middleware import LocalOnlyMiddleware
 from fbf.api.runs import (
+    RunIncomplete,
     RunNotFound,
     RunState,
     RunStateError,
     RunStudyChanged,
     cancel_run,
     create_run,
+    find_highest_rates,
     get_cohorts,
     get_configurations,
     get_currency,
@@ -190,6 +196,15 @@ def _running_study() -> Iterator[None]:
 
 def _open_definition(text: str, settings: Settings) -> OpenStudy:
     definition = _parse_definition(text)
+    configurations = count_configurations(definition.config)
+    if configurations > settings.max_configurations:
+        raise ApiError(
+            422,
+            "too_many_configurations",
+            f"the study has {configurations:,} configurations, and the limit is "
+            f"{settings.max_configurations:,}. The limit is max_configurations, in the "
+            "configuration file of the service",
+        )
     with _running_study():
         return open_study(definition, str(settings.data_dir))
 
@@ -239,6 +254,10 @@ def create_app(settings: Settings) -> FastAPI:
     @app.exception_handler(RunStudyChanged)
     async def run_study_changed(_: Request, error: RunStudyChanged) -> JSONResponse:
         return _error_response(409, "trajectories_changed", str(error))
+
+    @app.exception_handler(RunIncomplete)
+    async def run_incomplete(_: Request, error: RunIncomplete) -> JSONResponse:
+        return _error_response(409, "run_incomplete", str(error))
 
     @app.exception_handler(TrajectoryUnavailable)
     async def trajectory_unavailable(_: Request, error: TrajectoryUnavailable) -> JSONResponse:
@@ -362,6 +381,22 @@ def create_app(settings: Settings) -> FastAPI:
             configurations = get_configurations(connection, uuid)
             currency = get_currency(connection, uuid)
         return results_answer(summary, configurations, currency)
+
+    @app.get("/runs/{uuid}/highest-rates")
+    def get_highest_rates_route(
+        request: Request,
+        uuid: UUID,
+        target: Annotated[Decimal, Query(gt=0, le=1, max_digits=7, decimal_places=6)],
+    ) -> HighestRatesAnswer:
+        """Highest withdrawal rate of a completed run that a share of the cohorts survives.
+
+        There is one for each combination of the other parameters: the highest of the rates in the
+        study for which it and every lower one reach `target`, such as 0.95. It is null if not even
+        the lowest does. `next_rate` is the lowest that does not, and is null if all do.
+        """
+        with _database(request) as connection:
+            rates = find_highest_rates(connection, uuid, target)
+        return highest_rates_answer(target, rates)
 
     @app.get("/runs/{uuid}/outcomes")
     def get_outcomes_route(

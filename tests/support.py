@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import socket
@@ -16,7 +17,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import psycopg
@@ -179,13 +180,19 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def server_environment(settings: Settings, port: int) -> dict[str, str]:
+def service_environment(settings: Settings, directory: Path) -> dict[str, str]:
+    """Write the configuration file of some settings, and return the environment that uses it."""
+    file = directory / f"fbf-api-{uuid4().hex}.toml"
+    file.write_text(
+        f"data_dir = {json.dumps(str(settings.data_dir))}\n"
+        f"port = {settings.port}\n"
+        f"max_configurations = {settings.max_configurations}\n"
+        f"memory_limit_mb = {settings.memory_limit_bytes // 2**20}\n"
+        f"max_workers = {settings.max_workers}\n"
+    )
     return os.environ | {
         "FBF_API_DATABASE_URL": settings.database_url,
-        "FBF_API_DATA_DIR": str(settings.data_dir),
-        "FBF_API_MEMORY_LIMIT_MB": str(settings.memory_limit_bytes // 2**20),
-        "FBF_API_MAX_WORKERS": str(settings.max_workers),
-        "FBF_API_PORT": str(port),
+        "FBF_API_CONFIG": str(file),
     }
 
 

@@ -27,7 +27,7 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
-        settings = Settings.from_environment()
+        settings = Settings.load()
         if arguments.command == "work":
             supervise(settings)
         else:

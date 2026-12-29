@@ -7,12 +7,20 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import date, datetime
+from decimal import Decimal
 from typing import TypedDict
 
 from fbf.core import UnitOutcome
 from fbf.core.domain import Currency, Money
 
-from fbf.api.runs import ConfigurationSummary, ParameterValue, Run, RunState, RunSummary
+from fbf.api.runs import (
+    ConfigurationSummary,
+    ParameterValue,
+    Run,
+    RunHighestRate,
+    RunState,
+    RunSummary,
+)
 from fbf.api.trajectories import CohortTrajectory
 
 
@@ -84,6 +92,20 @@ class ConfigurationAnswer(TypedDict):
 class ResultsAnswer(TypedDict):
     complete: bool
     configurations: list[ConfigurationAnswer]
+
+
+class HighestRateAnswer(TypedDict):
+    parameters: dict[str, int | bool | str]
+    withdrawal_rate: str | None
+    next_rate: str | None
+    configuration_index: int | None
+    simulations: int
+    successes: int | None
+
+
+class HighestRatesAnswer(TypedDict):
+    target: str
+    rates: list[HighestRateAnswer]
 
 
 class OutcomeFields(TypedDict):
@@ -188,6 +210,23 @@ def results_answer(
     return {"complete": summary.complete, "configurations": items}
 
 
+def highest_rates_answer(target: Decimal, rates: tuple[RunHighestRate, ...]) -> HighestRatesAnswer:
+    return {
+        "target": str(target),
+        "rates": [
+            {
+                "parameters": dict(item.parameters),
+                "withdrawal_rate": _optional_text(item.withdrawal_rate),
+                "next_rate": _optional_text(item.next_rate),
+                "configuration_index": item.configuration_index,
+                "simulations": item.simulations,
+                "successes": item.successes,
+            }
+            for item in rates
+        ],
+    }
+
+
 def outcome_answer(outcome: UnitOutcome, cohort_date: date) -> OutcomeAnswer:
     return {**_outcome_fields(outcome), "cohort_date": cohort_date.isoformat()}
 
@@ -241,6 +280,10 @@ def _outcome_fields(outcome: UnitOutcome) -> OutcomeFields:
 
 def _time(value: datetime | None) -> str | None:
     return None if value is None else value.isoformat()
+
+
+def _optional_text(value: Decimal | None) -> str | None:
+    return None if value is None else str(value)
 
 
 def _money(value: Money) -> str:

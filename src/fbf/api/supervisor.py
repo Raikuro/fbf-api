@@ -222,7 +222,8 @@ def _start_workers(
                 run.uuid,
                 f"a worker of this run needs {run.worker_bytes / 2**20:.0f} MiB, but the memory "
                 f"limit is now {settings.memory_limit_bytes // 2**20} MiB. Increase "
-                "FBF_API_MEMORY_LIMIT_MB and resume the run, or run the study again",
+                "memory_limit_mb in the configuration file, restart the supervisor, and resume the "
+                "run, or run the study again",
             )
             continue
         alive = sum(worker.run == run.uuid for worker in workers.values())

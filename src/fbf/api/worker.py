@@ -81,7 +81,7 @@ def main(arguments: list[str]) -> None:
     _die_with_supervisor(int(supervisor_pid))
     # The supervisor blocks the signals that it waits for, and a new process inherits that.
     signal.pthread_sigmask(signal.SIG_SETMASK, [])
-    settings = Settings.from_environment()
+    settings = Settings.load()
     with connect(settings) as connection:
         work(connection, settings, UUID(run), UUID(worker))
 

@@ -20,6 +20,7 @@ from tests.support import (
     expected_outcomes,
     running_workers,
     saved_outcomes,
+    service_environment,
     small_study,
     wait_at,
     wait_for_state,
@@ -91,7 +92,7 @@ def test_workers_that_cannot_start_fail_the_run_with_their_message(
 
 @pytest.mark.parametrize("supervisor_pid", [1, os.getpid() + 1])
 def test_a_worker_ends_if_its_supervisor_died_before_it_started(
-    settings: Settings, supervisor_pid: int
+    settings: Settings, tmp_path: Path, supervisor_pid: int
 ) -> None:
     ended = subprocess.run(
         [
@@ -104,10 +105,6 @@ def test_a_worker_ends_if_its_supervisor_died_before_it_started(
         ],
         capture_output=True,
         text=True,
-        env=os.environ
-        | {
-            "FBF_API_DATABASE_URL": settings.database_url,
-            "FBF_API_DATA_DIR": str(settings.data_dir),
-        },
+        env=service_environment(settings, tmp_path),
     )
     assert (ended.returncode, ended.stderr.strip()) == (1, "the supervisor has died")

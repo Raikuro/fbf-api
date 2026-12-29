@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -11,8 +12,8 @@ from fbf.api.settings import Settings
 from tests.support import (
     DEADLINE_SECONDS,
     free_port,
-    server_environment,
     server_process,
+    service_environment,
     small_study,
     wait_for_health,
     wait_until,
@@ -23,7 +24,7 @@ def test_end_to_end_with_real_processes(
     database_url: str, settings: Settings, tmp_path: Path
 ) -> None:
     port = free_port()
-    environment = server_environment(settings, port)
+    environment = service_environment(replace(settings, port=port), tmp_path)
     base_url = f"http://127.0.0.1:{port}"
     study = small_study("ern_grid.yaml", last=date(1928, 12, 1))
     text = study.definition.to_text()

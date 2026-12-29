@@ -10,6 +10,9 @@ same number. When it no longer applies, delete it. Git keeps the old text.
 | D003 | [One supervisor, and workers for one run](#d003-one-supervisor-and-workers-for-one-run) |
 | D004 | [Pause, cancel, and resume](#d004-pause-cancel-and-resume) |
 | D005 | [Only this computer](#d005-only-this-computer) |
+| D006 | [A rate search is a study](#d006-a-rate-search-is-a-study) |
+| D007 | [At most 10,000 configurations](#d007-at-most-10000-configurations) |
+| D008 | [Settings in one file](#d008-settings-in-one-file) |
 
 ---
 
@@ -112,3 +115,43 @@ and a study that is not sent as `application/json`.
 
 **Why:** Without authentication, another computer must not reach it. A web page open in the browser of the
 same computer could, and those checks stop it.
+
+---
+
+## D006. A Rate Search Is a Study
+
+**Decision:** To search for a withdrawal rate, a client sends a study with a grid of rates, from 0 to 10 % in
+steps of 0.001. `/runs/{uuid}/highest-rates` gives the highest one that reaches a target, only when the run is
+completed. Core calculates it, and D048 of `fbf-core` has the reasons and the measurements.
+
+**Why:** A study already has a definition, an estimate, a queue, pause, and resume. One run answers any target.
+
+**Alternative rejected:** A new kind of run, with its own definition, tables, and results.
+
+---
+
+## D007. At Most 10,000 Configurations
+
+**Decision:** A study with more configurations than `max_configurations` is refused with 422 before they are
+built. The default is 10,000, which the owner chose. A configuration is one combination of the parameters;
+cohorts and simulations are not limited. A run that was accepted is not checked again.
+
+**Why:** Core builds every configuration to open a study, so a mistake could use all the memory: 11 million,
+from a definition of 54 KB, need more than 3 GiB. The largest article study has 3,780. A search for a rate has
+101 for each combination of its other parameters.
+
+**Consequence:** A larger study needs a higher limit. Measured on 2026-12-29, opening one of 252,000 needs
+194 MiB. With 1,739 cohorts, each 10,000 configurations also take about 2 GB in the database (D002).
+
+---
+
+## D008. Settings in One File
+
+**Decision:** `fbf-api.toml` holds every setting except the database URL, which is only in the environment. An
+unknown name in the file is an error.
+
+**Why:** The owner wants the limits in one clear place. The URL holds the password, which must not be in a
+file that Git keeps. A wrong name would otherwise leave a default in use without saying so.
+
+**Alternative rejected:** Environment variables for the other settings too, because two places for the same
+value need an order between them.

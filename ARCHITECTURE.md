@@ -20,7 +20,7 @@ clients (fbf-cli, fbf-ui) ──HTTP──► fbf-api ──► fbf-core
   `tests/contract/test_boundaries.py`.
 
 `fbf-api` contains no financial calculation. Core opens and splits a study, estimates its memory, runs a
-batch, and calculates trajectories.
+batch, calculates trajectories, and finds the highest withdrawal rate of a completed run.
 
 ## 2. Processes
 
@@ -40,7 +40,7 @@ The three read the same settings, listed in [`README.md`](README.md#settings).
 
 | Module | Contents |
 |---|---|
-| `settings.py` | Settings, read from environment variables |
+| `settings.py` | Settings, read from `fbf-api.toml`, and the database URL, from the environment |
 | `schema.sql`, `database.py` | Tables, the connection that creates or checks them, and the pool of the server |
 | `runs.py` | Runs: create, read, list, pause, cancel, resume, and their results |
 | `queue.py` | Batches: claim, save, fail, and return to the queue |
