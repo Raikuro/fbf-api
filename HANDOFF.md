@@ -6,7 +6,7 @@ stopping. It holds one current state, not a log: Git keeps earlier ones.
 - **Done last:** the limit of configurations (D007), the configuration file (D008), and the answer to
   withdrawal-rate searches (D006).
 - **In progress:** nothing.
-- **Waiting for the owner:** the repository has no remote yet: creating it on GitHub needs the owner's approval.
+- **Waiting for the owner:** nothing.
 - **Next step:** the order of work in `../fbf-core/docs/ROADMAP.md`. The clients are next.
 
 ## Known test failures
