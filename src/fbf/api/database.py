@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from importlib.resources import files
+from typing import Any
+from urllib.parse import quote
 
 import psycopg
+from psycopg.conninfo import conninfo_to_dict
+from psycopg_pool import ConnectionPool
 
 from fbf.api.settings import Settings
 
@@ -14,9 +19,88 @@ SCHEMA_VERSION = 1
 _SCHEMA_LOCK = 4_602_001
 _SUPERVISOR_LOCK = 4_602_002
 
+# For the pool of the server. The slowest query is the results of a run: 0.19 s for 313,020
+# simulations, so about 4 s for 6.5 million.
+_STATEMENT_TIMEOUT = "60s"
+# Short, so that the server answers again soon after PostgreSQL returns.
+_RECONNECT_TIMEOUT_SECONDS = 2.0
+
+_log = logging.getLogger("fbf.api.database")
+
 
 class SchemaError(Exception):
     """The database holds other tables, or those of another version."""
+
+
+def redact(text: str, database_url: str) -> str:
+    """Remove the database URL and its password from a text for the log."""
+    secrets = [database_url]
+    try:
+        password = conninfo_to_dict(database_url).get("password")
+    except psycopg.Error:
+        password = None
+    if password:
+        secrets += [str(password), quote(str(password), safe="")]
+    for secret in secrets:
+        if secret:
+            text = text.replace(secret, "***")
+    return text
+
+
+def create_pool(settings: Settings) -> ConnectionPool[psycopg.Connection]:
+    """Return the closed pool of the server. It replaces the connections that no longer work."""
+
+    def check(connection: psycopg.Connection) -> None:
+        try:
+            ConnectionPool.check_connection(connection)
+        except Exception:
+            # PostgreSQL probably restarted: discard now all the others that are dead too. One by
+            # one, with the delay of the pool between them, the request would time out.
+            pool.check()
+            raise
+
+    pool: ConnectionPool[psycopg.Connection] = ConnectionPool(
+        conninfo=settings.database_url,
+        connection_class=_reporting_connection(settings.database_url),
+        min_size=0,
+        max_size=10,
+        kwargs={"autocommit": True, "connect_timeout": 10},
+        configure=_configure,
+        check=check,
+        reconnect_timeout=_RECONNECT_TIMEOUT_SECONDS,
+        timeout=3.0,
+        open=False,
+    )
+    return pool
+
+
+def _configure(connection: psycopg.Connection) -> None:
+    connection.execute(f"SET statement_timeout = '{_STATEMENT_TIMEOUT}'")
+
+
+def _reporting_connection(database_url: str) -> type[psycopg.Connection]:
+    """Return a connection class that logs why it cannot connect, once for each new reason.
+
+    The pool only tells the requests that it has no connection for them.
+    """
+    reported: str | None = None
+
+    class ReportingConnection(psycopg.Connection):
+        @classmethod
+        def connect(cls, conninfo: str = "", **kwargs: Any) -> ReportingConnection:
+            nonlocal reported
+            try:
+                connection = super().connect(conninfo, **kwargs)
+            except psycopg.OperationalError as error:
+                reason = redact(str(error), database_url)
+                if reason != reported:
+                    reported = reason
+                    _log.warning("cannot connect to the database: %s", reason)
+                raise
+            reported = None
+            return connection
+
+    return ReportingConnection
 
 
 def connect(settings: Settings) -> psycopg.Connection:
