@@ -6,8 +6,6 @@ from `TEMPLATES.md` in the `superagente-web` repository.
 Statuses: `proposed`, `approved`, `in progress`, `done`, `discarded`. Anyone may propose a card; the owner
 approves it. Delete a card once it is `done` or `discarded`; Git keeps its text. Numbers are not reused.
 
-| Card | Status | Priority |
-|---|---|---|
-| [005 - Refuse a Study with a Capital That Is Not Positive](005-refuse-studies-that-cannot-start.md) | approved | medium |
+There are no open cards.
 
 The next number is 006.
