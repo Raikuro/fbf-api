@@ -70,36 +70,38 @@ def _expected_month(month: MonthlyResult) -> dict[str, object]:
 
 @pytest.mark.parametrize("name", ["ern_part2.yaml", "ern_part49.yaml"])
 def test_trajectories_equal_cores_for_no_debt_and_with_debt(
-    database_url: str,
     settings: Settings,
     connection: psycopg.Connection,
     name: str,
 ) -> None:
-    study = small_study(name, last=date(1928, 12, 1))
+    study = small_study(name, last=date(1929, 2, 1))
+    assert len(study.param_configs) > 1 and len(study.cohorts) == 3
     run = _saved_run(connection, settings, study)
-    cores = run_trajectories(study, range(0, 1), 0)
+    cores = run_trajectories(study, range(1, 3), 1)
     with _client(settings) as client:
         response = client.get(
             f"/runs/{run.uuid}/trajectories",
-            params={"configuration_index": 0, "first_cohort": 0, "cohorts": 1},
+            params={"configuration_index": 1, "first_cohort": 1, "cohorts": 2},
         )
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["configuration_index"] == 0
-    assert len(body["cohorts"]) == 1
-    item = body["cohorts"][0]
-    core = cores[0]
-    assert item["cohort_index"] == core.outcome.cohort_index == 0
-    assert item["cohort_date"] == study.cohorts[0].start_date.isoformat()
-    assert item["outcome"]["final_wealth"] == str(core.outcome.final_wealth.amount)
-    assert item["outcome"]["success"] == core.outcome.success
-    assert item["outcome"]["months_simulated"] == core.outcome.months_simulated
-    assert item["months"] == [_expected_month(month) for month in core.months]
-    if name == "ern_part49.yaml":
-        assert any(month["loan"] is not None for month in item["months"])
-        assert any(month["net_worth"] is not None for month in item["months"])
-    else:
-        assert all(month["loan"] is None and month["net_worth"] is None for month in item["months"])
+    assert body["configuration_index"] == 1
+    assert body["first_cohort"] == 1
+    for index, item, core in zip((1, 2), body["cohorts"], cores, strict=True):
+        assert item["cohort_index"] == core.outcome.cohort_index == index
+        assert item["cohort_date"] == study.cohorts[index].start_date.isoformat()
+        assert item["outcome"]["configuration_index"] == 1
+        assert item["outcome"]["final_wealth"] == str(core.outcome.final_wealth.amount)
+        assert item["outcome"]["success"] == core.outcome.success
+        assert item["outcome"]["months_simulated"] == core.outcome.months_simulated
+        assert item["months"] == [_expected_month(month) for month in core.months]
+        if name == "ern_part49.yaml":
+            assert any(month["loan"] is not None for month in item["months"])
+            assert any(month["net_worth"] is not None for month in item["months"])
+        else:
+            assert all(
+                month["loan"] is None and month["net_worth"] is None for month in item["months"]
+            )
 
 
 def test_trajectories_refuse_missing_counts_and_invalid_limits(
