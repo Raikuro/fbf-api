@@ -62,8 +62,9 @@ the worker ran out of memory.
 
 **Why:** A process keeps memory after it runs a study, so a worker shared by different runs would need the
 limit of the largest one, and idle workers would hold about 160 MB each. A new worker costs about 0.35
-seconds, once for each run. With a single supervisor, nobody else can hold a batch when it starts, so it
-returns the interrupted ones to the queue without waiting for a timeout.
+seconds, once for each run. With a single supervisor, a batch is interrupted if its worker is not one of
+those that this supervisor has alive, so it returns it to the queue without waiting for a timeout. It
+looks for them at its start and in each round.
 
 A worker also shows about 120 MiB of resident file pages, almost all of them libraries. All the workers
 share them and Linux can discard them, so they are not part of the limit. The estimate of Core includes

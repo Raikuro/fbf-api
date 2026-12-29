@@ -109,10 +109,7 @@ def _serve(connection: psycopg.Connection, settings: Settings) -> None:
     failed_starts: Counter[UUID] = Counter()
     try:
         while True:
-            _collect_ended(connection, workers, failed_starts)
-            active = list_active_runs(connection)
-            _stop_workers_of_ended_runs(workers, active)
-            _start_workers(connection, settings, workers, active)
+            _supervise_once(connection, settings, workers, failed_starts)
             if _stop_requested(_POLL_SECONDS):
                 break
     finally:
@@ -126,6 +123,24 @@ def _serve(connection: psycopg.Connection, settings: Settings) -> None:
     except _CONNECTION_ERRORS as error:
         _log.warning("the next start will return the running batches to the queue: %s", error)
     _log.info("stopped")
+
+
+def _supervise_once(
+    connection: psycopg.Connection,
+    settings: Settings,
+    workers: dict[UUID, _Worker],
+    failed_starts: Counter[UUID],
+) -> None:
+    _collect_ended(connection, workers, failed_starts)
+    # A worker may claim after its run is read as ended, if the run is resumed before the worker is
+    # killed. So may one of a supervisor that has lost the lock and does not know it yet.
+    if returned := return_running_batches(connection, workers):
+        _log.info("returned %d batches without a worker to the queue", returned)
+    active = list_active_runs(connection)
+    for run in failed_starts.keys() - {run.uuid for run in active}:
+        del failed_starts[run]
+    _stop_workers_of_ended_runs(workers, active)
+    _start_workers(connection, settings, workers, active)
 
 
 def _collect_ended(

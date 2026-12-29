@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import signal
 from pathlib import Path
+from uuid import uuid4
 
 import psycopg
 import pytest
 
+from fbf.api.queue import claim_batch
 from fbf.api.runs import Run, get_run
 from fbf.api.settings import Settings
 from tests.conftest import StartSupervisor
@@ -119,3 +121,16 @@ def test_a_second_supervisor_is_refused(
     assert second.process.wait(timeout=30) == 1
     assert "another supervisor is already running for this database" in second.log.read_text()
     interrupted.supervisor.stop(signal.SIGTERM)
+
+
+def test_a_batch_taken_by_a_worker_of_a_replaced_supervisor_returns_to_the_queue(
+    connection: psycopg.Connection, settings: Settings, start_supervisor: StartSupervisor
+) -> None:
+    start_supervisor().wait_for_log("ready")
+    run = create_run(connection, _STUDY, settings)
+    # The test is the other worker, which claims after the new supervisor has started.
+    assert claim_batch(connection, run.uuid, uuid4()) is not None
+
+    wait_for_state(connection, run, "completed")
+    assert saved_outcomes(connection, run) == expected_outcomes(_STUDY)
+    assert connection.execute("SELECT sum(deaths) FROM batches").fetchone() == (0,)
