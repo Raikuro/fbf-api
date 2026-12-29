@@ -6,6 +6,7 @@ because it takes longer and does not depend on the run. Nothing else writes outc
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -193,19 +194,36 @@ def return_dead_worker_batch(
         return True
 
 
-def return_running_batches(connection: psycopg.Connection) -> int:
-    """Return to the queue every running batch, and say how many there were.
+def return_running_batches(connection: psycopg.Connection, alive: Iterable[UUID] = ()) -> int:
+    """Return to the queue the running batches whose worker is not alive, without counting a death.
 
-    Only for the supervisor when it has no workers: at its start and at its end.
+    ``alive`` holds every worker of the supervisor. Returns how many batches there were. It may miss
+    a claim that the server is still ending, and the next call finds it.
     """
+    workers = list(alive)
     with connection.transaction():
-        # Also the queued runs: the server may still be ending the claim of a worker just killed.
-        connection.execute(
-            "SELECT FROM runs WHERE state IN ('queued', 'running', 'paused') ORDER BY id FOR UPDATE"
-        )
+        runs = [
+            run_id
+            # A count, because PostgreSQL turns EXISTS into a join that reads the batches of all the
+            # runs that have ended.
+            for (run_id,) in connection.execute(
+                """
+                SELECT id FROM runs
+                WHERE state IN ('queued', 'running', 'paused') AND 0 < (
+                    SELECT count(*) FROM batches
+                    WHERE run_id = runs.id AND state = 'running' AND worker <> ALL (%s::uuid[])
+                )
+                ORDER BY id FOR UPDATE
+                """,
+                [workers],
+            )
+        ]
+        if not runs:
+            return 0
         return connection.execute(
             "UPDATE batches SET state = 'queued', worker = NULL, token = NULL"
-            " WHERE state = 'running'"
+            " WHERE run_id = ANY (%s) AND state = 'running' AND worker <> ALL (%s::uuid[])",
+            [runs, workers],
         ).rowcount
 
 
