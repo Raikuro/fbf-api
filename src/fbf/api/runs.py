@@ -324,6 +324,12 @@ def get_cohorts(connection: psycopg.Connection, uuid: UUID) -> tuple[date, ...]:
     return tuple(_run_column(connection, uuid, "cohort_dates"))
 
 
+def get_currency(connection: psycopg.Connection, uuid: UUID) -> Currency:
+    """Return the currency of a run."""
+    code: str = _run_column(connection, uuid, "currency")
+    return Currency(code)
+
+
 def _run_id(connection: psycopg.Connection, uuid: UUID) -> int:
     run_id: int = _run_column(connection, uuid, "id")
     return run_id
@@ -437,10 +443,11 @@ def list_outcomes(
 
 def get_definition(connection: psycopg.Connection, uuid: UUID) -> StudyDefinition:
     """Return the study of a run."""
-    return StudyDefinition.from_text(_definition_text(connection, uuid))
+    return StudyDefinition.from_text(get_definition_text(connection, uuid))
 
 
-def _definition_text(connection: psycopg.Connection, uuid: UUID) -> str:
+def get_definition_text(connection: psycopg.Connection, uuid: UUID) -> str:
+    """Return the canonical text of the study of a run."""
     row = connection.execute(
         "SELECT definition FROM studies JOIN runs USING (definition_hash) WHERE uuid = %s", [uuid]
     ).fetchone()

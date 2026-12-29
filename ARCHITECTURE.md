@@ -26,7 +26,7 @@ batch, and calculates trajectories.
 
 | Process | Command | What it does |
 |---|---|---|
-| Server | `fbf-api serve` | Answers HTTP. Validates and stores a study, and reads the state and the results |
+| Server | `fbf-api serve` | Answers HTTP on `127.0.0.1` only. Validates and stores a study, and reads the state and the results (D005) |
 | Supervisor | `fbf-api work` | Starts and watches the workers. Only one for each database |
 | Worker | started by the supervisor | Runs the batches of one run, one after another |
 | PostgreSQL | `docker compose up -d` | Holds the studies, the queue, and the results |
@@ -34,15 +34,7 @@ batch, and calculates trajectories.
 The server and the supervisor share only the database, so either can restart without the other. A run
 sent while there is no supervisor stays `queued`.
 
-The three read the same environment variables:
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `FBF_API_DATABASE_URL` | required | PostgreSQL URL, with its password |
-| `FBF_API_DATA_DIR` | required | Directory with the datasets of Core |
-| `FBF_API_MEMORY_LIMIT_MB` | half of the physical memory | MiB for all the workers together |
-| `FBF_API_MAX_WORKERS` | processors available to the process | Workers at one time |
-| `FBF_API_PORT` | 8765 | Port of the server |
+The three read the same settings, listed in [`README.md`](README.md#settings).
 
 ## 3. Modules
 
