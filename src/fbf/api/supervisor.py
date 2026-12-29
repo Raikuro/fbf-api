@@ -1,0 +1,248 @@
+"""Decides which workers to start and stop. There is one supervisor for each database."""
+
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import subprocess
+import sys
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass
+from tempfile import TemporaryFile
+from typing import IO
+from uuid import UUID, uuid4
+
+import psycopg
+
+from fbf.api.database import connect, take_supervisor_lock
+from fbf.api.queue import (
+    MAX_DEATHS,
+    ActiveRun,
+    fail_run,
+    list_active_runs,
+    return_dead_worker_batch,
+    return_running_batches,
+)
+from fbf.api.settings import Settings
+
+_POLL_SECONDS = 0.5
+_RECONNECT_SECONDS = 2.0
+_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGCHLD)
+_CONNECTION_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
+# Workers already share the processors, and each thread would reserve memory.
+_ONE_THREAD = dict.fromkeys(("NUMBA_NUM_THREADS", "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"), "1")
+
+_log = logging.getLogger(__name__)
+
+
+class SupervisorRunning(Exception):
+    """Another supervisor has the lock of this database."""
+
+    def __init__(self) -> None:
+        super().__init__("another supervisor is already running for this database")
+
+
+@dataclass(slots=True)
+class _Worker:
+    run: UUID
+    memory_bytes: int
+    process: subprocess.Popen[bytes]
+    errors: IO[bytes]
+    stopping: bool = False
+
+
+def supervise(settings: Settings) -> None:
+    """Run the queued studies until SIGTERM or SIGINT.
+
+    Raises ``SupervisorRunning`` if there is another one. If the connection is lost later, stops the
+    workers, because another supervisor could then take the lock, and connects again.
+    """
+    signal.pthread_sigmask(signal.SIG_BLOCK, _SIGNALS)
+    connection: psycopg.Connection | None = _connect(settings)
+    while connection is not None:
+        try:
+            with connection:
+                _serve(connection, settings)
+            return
+        except _CONNECTION_ERRORS as error:
+            _log.error("connection lost, so the workers were stopped: %s", error)
+        connection = _reconnect(settings)
+
+
+def _connect(settings: Settings) -> psycopg.Connection:
+    connection = connect(settings)
+    if not take_supervisor_lock(connection):
+        connection.close()
+        raise SupervisorRunning
+    return connection
+
+
+def _reconnect(settings: Settings) -> psycopg.Connection | None:
+    """Try until it connects, or return ``None`` if it is told to stop."""
+    while not _stop_requested(_RECONNECT_SECONDS):
+        try:
+            return _connect(settings)
+        # The server may take some time to notice that the previous connection ended.
+        except (*_CONNECTION_ERRORS, SupervisorRunning) as error:
+            _log.error("cannot connect: %s", error)
+    return None
+
+
+def _stop_requested(timeout: float) -> bool:
+    """Wait until a worker ends, the time passes, or a signal asks to stop."""
+    received = signal.sigtimedwait(_SIGNALS, timeout)
+    return received is not None and received.si_signo != signal.SIGCHLD
+
+
+def _serve(connection: psycopg.Connection, settings: Settings) -> None:
+    if returned := return_running_batches(connection):
+        _log.info("returned %d interrupted batches to the queue", returned)
+    _log.info(
+        "ready, with up to %d workers and %d MiB",
+        settings.max_workers,
+        settings.memory_limit_bytes // 2**20,
+    )
+    workers: dict[UUID, _Worker] = {}
+    # Workers of each run that died before they claimed a batch, one after another.
+    failed_starts: Counter[UUID] = Counter()
+    try:
+        while True:
+            _collect_ended(connection, workers, failed_starts)
+            active = list_active_runs(connection)
+            _stop_workers_of_ended_runs(workers, active)
+            _start_workers(connection, settings, workers, active)
+            if _stop_requested(_POLL_SECONDS):
+                break
+    finally:
+        for worker in workers.values():
+            worker.process.kill()
+        for worker in workers.values():
+            worker.process.wait()
+            worker.errors.close()
+    try:
+        return_running_batches(connection)
+    except _CONNECTION_ERRORS as error:
+        _log.warning("the next start will return the running batches to the queue: %s", error)
+    _log.info("stopped")
+
+
+def _collect_ended(
+    connection: psycopg.Connection, workers: dict[UUID, _Worker], failed_starts: Counter[UUID]
+) -> None:
+    for worker_id, worker in list(workers.items()):
+        status = worker.process.poll()
+        if status is None:
+            continue
+        del workers[worker_id]
+        with worker.errors:
+            reason = _describe_end(status, worker)
+        if worker.stopping:
+            continue
+        had_batch = return_dead_worker_batch(connection, worker.run, worker_id, reason)
+        if status == 0 or had_batch:
+            del failed_starts[worker.run]
+        else:
+            failed_starts[worker.run] += 1
+        if status != 0:
+            _log.warning("a worker of run %s %s", worker.run, reason)
+        if failed_starts[worker.run] == MAX_DEATHS:
+            del failed_starts[worker.run]
+            fail_run(
+                connection,
+                worker.run,
+                f"{MAX_DEATHS} workers died before they took a batch. The last one {reason}",
+            )
+
+
+def _describe_end(status: int, worker: _Worker) -> str:
+    """Say how a worker ended, to follow the subject of a sentence."""
+    if status == -signal.SIGABRT:
+        text = (
+            "was aborted (SIGABRT), which is how native code ends when it runs out of memory: its "
+            f"limit was {worker.memory_bytes / 2**20:.0f} MiB"
+        )
+    elif status == -signal.SIGKILL:
+        text = "was killed (SIGKILL), which is what Linux does when the computer has no memory left"
+    elif status < 0:
+        name = next((known.name for known in signal.Signals if known == -status), str(-status))
+        text = f"was killed by signal {name}"
+    else:
+        text = f"ended with status {status}"
+    size = worker.errors.seek(0, os.SEEK_END)
+    worker.errors.seek(max(0, size - 2000))
+    lines = worker.errors.read().decode(errors="replace").split("\n")
+    last = next((line.strip() for line in reversed(lines) if line.strip()), None)
+    return text if last is None else f"{text}. Its last message was: {last}"
+
+
+def _stop_workers_of_ended_runs(
+    workers: dict[UUID, _Worker], active: Iterable[ActiveRun]
+) -> None:
+    runs = {run.uuid for run in active}
+    for worker in workers.values():
+        if worker.run not in runs and not worker.stopping:
+            worker.stopping = True
+            worker.process.kill()
+
+
+def _start_workers(
+    connection: psycopg.Connection,
+    settings: Settings,
+    workers: dict[UUID, _Worker],
+    active: Iterable[ActiveRun],
+) -> None:
+    """Start workers in order of arrival, as long as they fit.
+
+    It ends at the first run with a batch that has no worker, so a later run never takes the memory
+    for which an earlier one is waiting.
+    """
+    for run in active:
+        if run.paused:
+            continue
+        if run.worker_bytes > settings.memory_limit_bytes:
+            fail_run(
+                connection,
+                run.uuid,
+                f"a worker of this run needs {run.worker_bytes / 2**20:.0f} MiB, but the memory "
+                f"limit is now {settings.memory_limit_bytes // 2**20} MiB. Increase "
+                "FBF_API_MEMORY_LIMIT_MB and resume the run, or run the study again",
+            )
+            continue
+        alive = sum(worker.run == run.uuid for worker in workers.values())
+        while alive < min(run.workers, run.unfinished_batches):
+            used = sum(worker.memory_bytes for worker in workers.values())
+            if (
+                len(workers) >= settings.max_workers
+                or used + run.worker_bytes > settings.memory_limit_bytes
+            ):
+                return
+            worker_id = uuid4()
+            workers[worker_id] = _start_worker(run, worker_id)
+            alive += 1
+        if alive < run.unfinished_batches:
+            return
+
+
+def _start_worker(run: ActiveRun, worker_id: UUID) -> _Worker:
+    """Start a new interpreter, which inherits no connection, in its own session, so Ctrl+C in the
+    terminal reaches only the supervisor."""
+    errors = TemporaryFile()  # noqa: SIM115 - closed when the worker ends
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-P",
+            "-m",
+            "fbf.api.worker",
+            str(run.uuid),
+            str(worker_id),
+            str(os.getpid()),
+        ],
+        env=os.environ | _ONE_THREAD,
+        stdin=subprocess.DEVNULL,
+        stdout=errors,
+        stderr=errors,
+        start_new_session=True,
+    )
+    return _Worker(run.uuid, run.worker_bytes, process, errors)
