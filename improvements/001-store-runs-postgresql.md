@@ -1,6 +1,6 @@
 # 001 - Store Runs in PostgreSQL
 
-- **Status:** in progress
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** high
 - **Created:** 2026-12-28
@@ -35,9 +35,13 @@ time; DuckDB and Parquet, which do not suit a queue or frequent small writes.
 - A recalculated trajectory matches its stored outcome.
 
 ## Acceptance criteria
-- [ ] The choice of PostgreSQL is recorded in a decision of `fbf-api`
-- [ ] The complete grid is stored, with its size recorded
-- [ ] Integration tests run against PostgreSQL
+- [x] The choice of PostgreSQL is recorded in a decision of `fbf-api`
+- [x] The complete grid is stored, with its size recorded
+- [x] Integration tests run against PostgreSQL
 
 ## Notes
 The owner chose PostgreSQL on 2026-12-28.
+
+## Resolution
+Done on 2026-12-29. The grid of 313,020 simulations takes 37 MB with its index (D002), and is run and stored in 3.7
+seconds with 8 workers. Decisions D001 and D002.

@@ -1,6 +1,6 @@
 # 002 - Create fbf-api to Run Studies in the Background
 
-- **Status:** in progress
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** high
 - **Created:** 2026-12-28
@@ -35,12 +35,12 @@ Run states: `queued`, `running`, `paused`, `completed`, `failed`, `cancelled`.
 - Integration: cancel, failed batch, and a study that exceeds the memory limit.
 
 ## Acceptance criteria
-- [ ] A request returns a UUID without waiting for the run
-- [ ] The state of any UUID can be read at any time, also after it ends, fails, or is
+- [x] A request returns a UUID without waiting for the run
+- [x] The state of any UUID can be read at any time, also after it ends, fails, or is
       cancelled, and after a restart of the service
-- [ ] An interrupted run resumes without repeating completed batches
-- [ ] A resumed run gives the same result as an uninterrupted one
-- [ ] Decision recorded
+- [x] An interrupted run resumes without repeating completed batches
+- [x] A resumed run gives the same result as an uninterrupted one
+- [x] Decision recorded
 
 ## Notes
 Move this card and 018 to `fbf-api` when the repository exists. Creating it needs the
@@ -54,3 +54,7 @@ Decided by the owner on 2026-12-28:
 - No Airflow for now. It needs at least 4 GB and several services, and suits scheduled work
   or several computers.
 - No Redis for now. Progress is a few writes for each batch, which the database can hold.
+
+## Resolution
+Done on 2026-12-29. Two differences from the proposal: the supervisor is permanent, and each worker serves one run
+(D003); and there is a request to pause, without which no run could be `paused` (D004). Decisions D003 to D005.
