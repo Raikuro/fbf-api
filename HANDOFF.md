@@ -6,8 +6,8 @@ stopping. It holds one current state, not a log: Git keeps earlier ones.
 - **Done last:** the limit of configurations (D007), the configuration file (D008), and the answer to
   withdrawal-rate searches (D006).
 - **In progress:** nothing.
-- **Waiting for the owner:** nothing.
-- **Next step:** the order of work in `../fbf-core/docs/ROADMAP.md`. The clients are next.
+- **Waiting for the owner:** card [005](improvements/005-refuse-studies-that-cannot-start.md), proposed.
+- **Next step:** the order of work in `../fbf-core/docs/ROADMAP.md`. `fbf-cli` already uses this service; `fbf-ui` is next.
 
 ## Known test failures
 
