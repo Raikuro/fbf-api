@@ -1,0 +1,82 @@
+# Decisions
+
+The decisions in force, and the alternatives rejected. When one changes, rewrite it in place under the
+same number. When it no longer applies, delete it. Git keeps the old text.
+
+| No. | Decision |
+|---|---|
+| D001 | [PostgreSQL for the data and the queue](#d001-postgresql-for-the-data-and-the-queue) |
+| D002 | [Store outcomes and calculate trajectories](#d002-store-outcomes-and-calculate-trajectories) |
+| D003 | [One supervisor, and workers for one run](#d003-one-supervisor-and-workers-for-one-run) |
+| D004 | [Pause, cancel, and resume](#d004-pause-cancel-and-resume) |
+| D005 | [Only this computer](#d005-only-this-computer) |
+
+---
+
+## D001. PostgreSQL for the Data and the Queue
+
+**Decision:** PostgreSQL holds the studies, the runs, the queue of batches, and the results. Only
+`fbf-api` uses it. The code uses SQL through `psycopg`, without an ORM. `compose.yaml` fixes its version.
+
+**Why:** Several workers take batches and write at once, and a batch and its state must be saved in one
+transaction. Progress is a few writes for each batch, which the database can hold.
+
+**Alternatives rejected:** SQLite, because it allows one writer at a time. DuckDB and Parquet, because
+they do not suit a queue or frequent small writes. Redis and Airflow, because they add services that
+this volume does not need.
+
+**Consequence:** A PostgreSQL server must be running, also for the tests, which start an empty one and
+remove it. Databases of the SQLite repository of Core are not migrated: run their studies again.
+
+---
+
+## D002. Store Outcomes and Calculate Trajectories
+
+**Decision:** Each simulation is one row with its outcome. Monthly values are calculated when somebody
+asks, for one configuration and a limited number of cohorts, and only if their outcomes are equal to
+those stored.
+
+**Why:** What took space was what was stored, not the engine: 415 KB for each simulation of 30 years with
+its monthly values, or about 195 GB for the grid of 313,020 simulations.
+
+**Consequence:** After a change of data or of Core, the trajectories of an old run may be refused. Run the
+study again.
+
+---
+
+## D003. One Supervisor, and Workers for One Run
+
+**Decision:** One permanent supervisor starts the workers. A worker is a process that runs many batches
+of a single run and ends when none is left. Runs are served in order of arrival: a later run gets
+workers only when the earlier ones have no batch waiting. The number of workers follows from the memory
+estimate of the run, the memory limit of the service, and the processors. Each worker has a hard
+memory limit, which is its estimate.
+
+**Why:** A process keeps memory after it runs a study, so a worker shared by different runs would need the
+limit of the largest one, and idle workers would hold about 160 MB each. A new worker costs about 0.35
+seconds, once for each run. With a single supervisor, nobody else can hold a batch when it starts, so it
+returns the interrupted ones to the queue without waiting for a timeout.
+
+**Alternatives rejected:** Permanent workers shared by all runs, for the reason above. Leases with a
+heartbeat, which are needed only with several supervisors.
+
+---
+
+## D004. Pause, Cancel, and Resume
+
+**Decision:** Pausing lets the running batches end and starts no more. Cancelling is final. A run can be
+resumed when it is paused or failed.
+
+**Why:** Stopping for a while and giving up are different requests, and `cancelled` would mean nothing if
+the run could continue.
+
+---
+
+## D005. Only This Computer
+
+**Decision:** The server listens only on the loopback address, with no setting to change it, and has no
+authentication. It refuses a request whose `Host` is not local and a study that is not sent as
+`application/json`.
+
+**Why:** Without authentication, another computer must not reach it. A web page open in the browser of the
+same computer could, and those two checks stop it.

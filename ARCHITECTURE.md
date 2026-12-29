@@ -1,0 +1,94 @@
+# FBF API Architecture
+
+`fbf-api` runs studies in the background and stores their results. It is the only entry point to run a
+study: the clients send one, get a run UUID at once, and ask for its state later. The simulation engine
+is `fbf-core`, described in `fbf-core/ARCHITECTURE.md`.
+
+---
+
+## 1. Place in the System
+
+```
+clients (fbf-cli, fbf-ui) ──HTTP──► fbf-api ──► fbf-core
+                                       │
+                                       └──► PostgreSQL
+```
+
+* Dependencies point only towards Core, which never imports `fbf-api`.
+* Only `fbf-api` opens the database. Clients use HTTP.
+* Production code imports only `fbf.core` (Tier 1) and the Tier 2 modules listed in
+  `tests/contract/test_boundaries.py`.
+
+`fbf-api` contains no financial calculation. Core opens and splits a study, estimates its memory, runs a
+batch, and calculates trajectories.
+
+## 2. Processes
+
+| Process | Command | What it does |
+|---|---|---|
+| Server | `fbf-api serve` | Answers HTTP. Validates and stores a study, and reads the state and the results |
+| Supervisor | `fbf-api work` | Starts and watches the workers. Only one for each database |
+| Worker | started by the supervisor | Runs the batches of one run, one after another |
+| PostgreSQL | `docker compose up -d` | Holds the studies, the queue, and the results |
+
+The server and the supervisor share only the database, so either can restart without the other. A run
+sent while there is no supervisor stays `queued`.
+
+## 3. Modules
+
+| Module | Contents |
+|---|---|
+| `settings.py` | Settings, read from environment variables |
+| `schema.sql`, `database.py` | Tables, and the connection that creates or checks them |
+| `runs.py` | Runs: create, read, list, pause, cancel, resume, and their results |
+| `queue.py` | Batches: claim, save, fail, and return to the queue |
+| `worker.py` | One worker process |
+| `supervisor.py` | Which workers to start and stop |
+| `trajectories.py` | Monthly values, calculated on request |
+| `app.py` | HTTP routes, with no SQL |
+| `main.py` | Commands |
+
+## 4. Data
+
+| Table | One row for each |
+|---|---|
+| `studies` | Study definition, by its hash: the canonical text of `StudyDefinition` |
+| `runs` | Run: UUID, state, data hash, Core version, plan of batches and workers, cohort dates, and configurations |
+| `batches` | Range of cohorts of a run: state, attempts, token of its worker, and error |
+| `outcomes` | Simulation: the fields of Core's `UnitOutcome`, and nothing that the study already says |
+
+Monthly values are not stored. They are calculated again for one configuration, and their outcomes are
+compared with the stored ones, because another version of Core could give others.
+
+A database with another schema version is refused. There are no migrations while no version is published.
+
+## 5. Life of a Run
+
+```
+          ┌──────────── resume ───────────┐
+          ▼                               │
+queued ──► running ──► completed          │
+  │           │                           │
+  │           ├──► failed ────────────────┤
+  ├───────────┼──► paused ────────────────┘
+  └───────────┴──► cancelled
+```
+
+* **queued:** no batch has started since it was created or resumed. **running:** some batch has.
+* **paused:** no batch starts. Those already running end and are saved.
+* **cancelled:** final. Its workers are stopped. Its saved batches remain.
+* **failed:** a batch raised an error, or its worker died three times. The run keeps the error. Its other
+  workers are stopped.
+* **completed:** every batch is saved. Final.
+* **resume** works from `paused` and `failed`, and runs only the batches that are not saved.
+
+## 6. Invariants
+
+1. A batch belongs to one worker at a time, through a token that changes on each claim.
+2. The outcomes of a batch and its `completed` state are written in one transaction, which requires the
+   current token and a run that is `running` or `paused`. So a batch is never saved twice, and a
+   worker that lost its batch cannot write.
+3. A run is `completed` only when all its batches are.
+4. All the batches of a run use the data hash and the Core version with which it was created. If they
+   have changed, the run fails and says so.
+5. The workers alive at one time never add up to more than the memory limit of the service.

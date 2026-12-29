@@ -1,0 +1,23 @@
+# PostgreSQL for fbf-api. Only this computer can reach it.
+#   cp .env.example .env    then set the password
+#   docker compose up -d --wait
+services:
+  database:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fbf
+      POSTGRES_DB: fbf
+      POSTGRES_PASSWORD: ${FBF_API_DB_PASSWORD:?set it in .env}
+    ports:
+      - "127.0.0.1:${FBF_API_DB_PORT:-5432}:5432"
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fbf -d fbf"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  database:
