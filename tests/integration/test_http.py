@@ -15,6 +15,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from fbf.core import OpenStudy, run_cohort_batch
+from psycopg.conninfo import make_conninfo
 
 from fbf.api import app as app_module
 from fbf.api.app import create_app
@@ -102,8 +103,9 @@ def test_post_run_returns_202_at_once_and_is_readable_from_a_new_app(
     assert response.headers["location"] == f"/runs/{run['uuid']}"
     assert datetime.fromisoformat(run["created_at"]).tzinfo is not None
     assert run["started_at"] is None and run["finished_at"] is None
-    assert run["progress"]["batches_total"] >= 1
-    assert run["progress"]["batches_completed"] == 0
+    assert run["batches_total"] >= 1
+    assert run["batches_completed"] == 0
+    assert "progress" not in run and "times" not in run
     assert run["estimate"]["batch_bytes"] > 0
     assert run["error"] is None
 
@@ -154,9 +156,7 @@ def test_a_nul_in_the_study_name_is_400_not_500(client: TestClient) -> None:
     assert response.json()["error"]["code"] == "invalid_definition"
 
 
-def test_a_definition_that_cannot_run_is_422(
-    client: TestClient, settings: Settings, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_definition_that_cannot_run_is_422(client: TestClient, settings: Settings) -> None:
     study = small_study(last=date(1928, 12, 1))
     text = _text(study)
     small = replace(settings, memory_limit_bytes=100 * 2**20)
@@ -165,13 +165,19 @@ def test_a_definition_that_cannot_run_is_422(
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "definition_cannot_run"
 
-    def no_data(*args: object, **kwargs: object) -> None:
-        raise ValueError("no data for the horizon")
-
-    monkeypatch.setattr(app_module, "open_study", no_data)
-    response = _post_definition(client, text)
-    assert response.status_code == 422
-    assert response.json()["error"]["code"] == "definition_cannot_run"
+    # Its cohorts start in 1928, and no month from then on has 200 years of data after it.
+    config = replace(
+        study.definition.config,
+        horizon_years=(200,),
+        cohort_horizon_years=None,
+        cohort_end_date=None,
+    )
+    too_long = replace(study.definition, config=config).to_text()
+    for path in ("/runs", "/estimates"):
+        response = _post_definition(client, too_long, path)
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "definition_cannot_run"
+        assert "1928-12-01" in response.json()["error"]["message"]
 
 
 def test_runs_are_listed_newest_first_with_pages_and_state_filter(
@@ -331,7 +337,7 @@ def test_outcomes_are_paged_and_filtered(
 
     one = client.get(
         f"/runs/{uuid}/outcomes",
-        params={"configuration_index": 7, "limit": 3, "after": "7:0"},
+        params={"configuration_index": 7, "limit": 3, "after": "7,0"},
     ).json()
     assert [(item["configuration_index"], item["cohort_index"]) for item in one["outcomes"]] == [
         (7, 1)
@@ -341,6 +347,11 @@ def test_outcomes_are_paged_and_filtered(
         {"limit": 10_001},
         {"configuration_index": -1},
         {"after": "bad"},
+        {"after": "7:0"},
+        {"after": "[7, 0]"},
+        {"after": "7,0,1"},
+        {"after": "99999999999999999999,0"},
+        {"configuration_index": 10**30},
     )
     for bad in bad_params:
         response = client.get(f"/runs/{uuid}/outcomes", params=bad)
@@ -421,14 +432,16 @@ def test_fastapi_errors_have_the_same_envelope(client: TestClient) -> None:
 def test_unexpected_error_is_500_without_details_and_logs_traceback(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    settings = replace(
+        settings, database_url=make_conninfo(settings.database_url, password="secret")
+    )
+
     def explode(*args: object, **kwargs: object) -> None:
         raise RuntimeError(f"boom {settings.database_url}")
 
     monkeypatch.setattr(app_module, "get_run", explode)
     caplog.set_level(logging.ERROR, logger="fbf.api.app")
-    with TestClient(
-        create_app(settings), base_url=_BASE_URL, raise_server_exceptions=False
-    ) as client:
+    with TestClient(create_app(settings), base_url=_BASE_URL) as client:
         response = client.get(f"/runs/{uuid4()}")
     assert response.status_code == 500
     assert response.json() == {
@@ -436,4 +449,24 @@ def test_unexpected_error_is_500_without_details_and_logs_traceback(
     }
     assert "Traceback" in caplog.text
     assert settings.database_url not in caplog.text
+    assert "secret" not in caplog.text
     assert "secret" not in response.text
+
+
+def test_docs_describe_the_bodies_and_the_answers(client: TestClient) -> None:
+    schema = client.get("/openapi.json").json()
+    paths, models = schema["paths"], schema["components"]["schemas"]
+
+    def answer(path: str, method: str, status: str = "200") -> str:
+        content = paths[path][method]["responses"][status]["content"]
+        name: str = content["application/json"]["schema"]["$ref"].rsplit("/", 1)[1]
+        return name
+
+    for path in ("/runs", "/estimates"):
+        assert "application/json" in paths[path]["post"]["requestBody"]["content"]
+    assert answer("/runs", "post", "202") == "RunAnswer"
+    assert answer("/runs/{uuid}/results", "get") == "ResultsAnswer"
+    assert answer("/runs/{uuid}/outcomes", "get") == "OutcomePageAnswer"
+    assert answer("/runs/{uuid}/trajectories", "get") == "TrajectoriesAnswer"
+    assert models["MonthAnswer"]["properties"]["wealth"] == {"type": "string", "title": "Wealth"}
+    assert paths["/runs/{uuid}/outcomes"]["get"]["description"]

@@ -1,12 +1,15 @@
 """Monthly values of a run, calculated again on request.
 
 Only one trajectory calculation runs at a time, because each one can take hundreds of megabytes.
-The database connection is released before the calculation starts.
+A few requests may wait for it, so that they do not take all the threads of the server. The database
+connection is released before the calculation starts.
 """
 
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -16,12 +19,26 @@ import psycopg
 from fbf.core import UnitOutcome, run_trajectories
 from fbf.core.domain import Allocation
 from fbf.core.execution import MonthlyResult
-from psycopg_pool import ConnectionPool
 
 from fbf.api.runs import get_cohorts, list_outcomes, open_run_study
 from fbf.api.settings import Settings
 
+MAX_WAITING = 2
+
 _CALCULATION_LOCK = threading.Lock()
+# One request calculates, and MAX_WAITING wait for it.
+_SLOTS = threading.BoundedSemaphore(1 + MAX_WAITING)
+
+
+class TrajectoriesBusy(Exception):
+    """Too many requests are already waiting for the calculation."""
+
+    def __init__(self) -> None:
+        super().__init__("too many trajectory requests are waiting. Try again later")
+
+
+class TrajectoryOutOfRange(ValueError):
+    """The study has no such configuration or cohorts."""
 
 
 class TrajectoryUnavailable(Exception):
@@ -68,7 +85,7 @@ class CohortTrajectory:
 
 
 def calculate_trajectories(
-    pool: ConnectionPool[psycopg.Connection],
+    connect: Callable[[], AbstractContextManager[psycopg.Connection]],
     settings: Settings,
     run_uuid: UUID,
     configuration_index: int,
@@ -76,26 +93,39 @@ def calculate_trajectories(
 ) -> tuple[CohortTrajectory, ...]:
     """Calculate the trajectories of one configuration over a range of cohorts.
 
-    Raises ``RunNotFound``, ``RunStudyChanged``, ``TrajectoryUnavailable``, or
-    ``TrajectoryOutcomeChanged`` when the run or its stored data do not permit the calculation.
-    """
-    if len(cohorts) == 0:
-        raise ValueError("cohorts range must not be empty")
-    if cohorts.step != 1:
-        raise ValueError(f"cohorts range must have step 1, got {cohorts.step}")
-    if cohorts.start < 0:
-        raise ValueError(f"cohorts range {cohorts} starts before cohort zero")
+    ``configuration_index`` and ``cohorts``, a range of step 1, are not negative. ``connect``
+    gives a connection for the time of a ``with`` block.
 
+    Raises ``TrajectoriesBusy``, ``RunNotFound``, ``RunStudyChanged``, ``TrajectoryOutOfRange``,
+    ``TrajectoryUnavailable``, or ``TrajectoryOutcomeChanged`` when the server, the run, or its
+    stored data do not permit the calculation.
+    """
+    if not _SLOTS.acquire(blocking=False):
+        raise TrajectoriesBusy
+    try:
+        return _calculate(connect, settings, run_uuid, configuration_index, cohorts)
+    finally:
+        _SLOTS.release()
+
+
+def _calculate(
+    connect: Callable[[], AbstractContextManager[psycopg.Connection]],
+    settings: Settings,
+    run_uuid: UUID,
+    configuration_index: int,
+    cohorts: range,
+) -> tuple[CohortTrajectory, ...]:
     # Release the connection before the calculation, which can take a long time and much memory.
-    with pool.connection() as connection:
+    with connect() as connection:
         study = open_run_study(connection, run_uuid, settings.data_dir)
-        if configuration_index < 0 or configuration_index >= len(study.param_configs):
-            raise ValueError(
+        # Core checks them too, but only after the stored outcomes, which would be missing.
+        if configuration_index >= len(study.param_configs):
+            raise TrajectoryOutOfRange(
                 f"configuration_index {configuration_index} is outside "
                 f"0..{len(study.param_configs)}"
             )
         if cohorts.stop > len(study.cohorts):
-            raise ValueError(
+            raise TrajectoryOutOfRange(
                 f"cohorts range {cohorts} is outside 0..{len(study.cohorts)}"
             )
         cohort_dates = get_cohorts(connection, run_uuid)
@@ -108,24 +138,17 @@ def calculate_trajectories(
         )
 
     stored_by_cohort = {
-        outcome.cohort_index: outcome
-        for outcome in stored
-        if outcome.configuration_index == configuration_index
-        and cohorts.start <= outcome.cohort_index < cohorts.stop
+        outcome.cohort_index: outcome for outcome in stored if outcome.cohort_index < cohorts.stop
     }
     missing = tuple(index for index in cohorts if index not in stored_by_cohort)
     if missing:
         raise TrajectoryUnavailable(missing)
 
     with _CALCULATION_LOCK:
-        calculated = run_trajectories(study, cohorts, configuration_index)
         result: list[CohortTrajectory] = []
-        for trajectory in calculated:
+        for trajectory in run_trajectories(study, cohorts, configuration_index):
             index = trajectory.outcome.cohort_index
-            expected = stored_by_cohort.get(index)
-            if expected is None:
-                raise TrajectoryUnavailable((index,))
-            if trajectory.outcome != expected:
+            if trajectory.outcome != stored_by_cohort[index]:
                 raise TrajectoryOutcomeChanged(index)
             result.append(
                 CohortTrajectory(
@@ -135,7 +158,6 @@ def calculate_trajectories(
                     months=tuple(_month(month) for month in trajectory.months),
                 )
             )
-    result.sort(key=lambda item: item.cohort_index)
     return tuple(result)
 
 

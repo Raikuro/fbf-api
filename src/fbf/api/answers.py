@@ -1,0 +1,247 @@
+"""The JSON of the answers: its types, which describe them in ``/docs``, and how to build it.
+
+Money and other Decimals are strings. Times are ISO 8601 with a time zone.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import date, datetime
+from typing import TypedDict
+
+from fbf.core import UnitOutcome
+from fbf.core.domain import Currency, Money
+
+from fbf.api.runs import ConfigurationSummary, ParameterValue, Run, RunState, RunSummary
+from fbf.api.trajectories import CohortTrajectory
+
+
+class ErrorDetail(TypedDict):
+    code: str
+    message: str
+
+
+class ErrorAnswer(TypedDict):
+    error: ErrorDetail
+
+
+class HealthAnswer(TypedDict):
+    version: str
+    core_version: str
+
+
+class EstimateAnswer(TypedDict):
+    study_name: str
+    simulations: int
+    run_bytes: int
+    batch_units: int
+    batch_bytes: int
+    batches: int
+    workers: int
+
+
+class MemoryAnswer(TypedDict):
+    units: int
+    run_bytes: int
+    batch_units: int
+    batch_bytes: int
+
+
+class RunAnswer(TypedDict):
+    uuid: str
+    study_name: str
+    definition_hash: str
+    data_hash: str
+    core_version: str
+    state: RunState
+    units: int
+    batches_total: int
+    batches_completed: int
+    estimate: MemoryAnswer
+    workers: int
+    created_at: str
+    started_at: str | None
+    finished_at: str | None
+    error: str | None
+
+
+class RunPageAnswer(TypedDict):
+    runs: list[RunAnswer]
+    next: str | None
+
+
+class ConfigurationAnswer(TypedDict):
+    configuration_index: int
+    parameters: dict[str, int | bool | str]
+    simulations: int
+    successes: int
+    lowest_final_wealth: str | None
+    median_final_wealth: str | None
+    highest_final_wealth: str | None
+    currency: str
+
+
+class ResultsAnswer(TypedDict):
+    complete: bool
+    configurations: list[ConfigurationAnswer]
+
+
+class OutcomeFields(TypedDict):
+    configuration_index: int
+    cohort_index: int
+    success: bool
+    failure_month: int | None
+    failure_state: str | None
+    final_wealth: str
+    max_drawdown: float | None
+    months_simulated: int
+
+
+class OutcomeAnswer(OutcomeFields):
+    cohort_date: str
+
+
+class OutcomePageAnswer(TypedDict):
+    complete: bool
+    outcomes: list[OutcomeAnswer]
+    next: str | None
+
+
+class MonthAnswer(TypedDict):
+    date: str
+    wealth: str
+    withdrawal: str | None
+    drawdown: float | None
+    equity_weight: str | None
+    loan: str | None
+    net_worth: str | None
+
+
+class CohortAnswer(TypedDict):
+    cohort_index: int
+    cohort_date: str
+    outcome: OutcomeFields
+    months: list[MonthAnswer]
+
+
+class TrajectoriesAnswer(TypedDict):
+    configuration_index: int
+    first_cohort: int
+    cohorts: list[CohortAnswer]
+
+
+def error_answer(code: str, message: str) -> ErrorAnswer:
+    return {"error": {"code": code, "message": message}}
+
+
+def run_answer(run: Run, max_workers: int) -> RunAnswer:
+    return {
+        "uuid": str(run.uuid),
+        "study_name": run.study_name,
+        "definition_hash": run.definition_hash,
+        "data_hash": run.data_hash,
+        "core_version": run.core_version,
+        "state": run.state,
+        "units": run.units,
+        "batches_total": run.batches_total,
+        "batches_completed": run.batches_completed,
+        "estimate": {
+            "units": run.estimate.units,
+            "run_bytes": run.estimate.run_bytes,
+            "batch_units": run.estimate.batch_units,
+            "batch_bytes": run.estimate.batch_bytes,
+        },
+        # The stored number is the plan by memory. The supervisor starts no more than this.
+        "workers": min(run.workers, max_workers),
+        "created_at": run.created_at.isoformat(),
+        "started_at": _time(run.started_at),
+        "finished_at": _time(run.finished_at),
+        "error": run.error,
+    }
+
+
+def results_answer(
+    summary: RunSummary,
+    configurations: tuple[Mapping[str, ParameterValue], ...],
+    currency: Currency,
+) -> ResultsAnswer:
+    saved: dict[int, ConfigurationSummary] = {
+        item.configuration_index: item for item in summary.configurations
+    }
+    items: list[ConfigurationAnswer] = []
+    for index, parameters in enumerate(configurations):
+        item = saved.get(index)
+        items.append(
+            {
+                "configuration_index": index,
+                "parameters": dict(parameters),
+                "simulations": 0 if item is None else item.simulations,
+                "successes": 0 if item is None else item.successes,
+                "lowest_final_wealth": None if item is None else _money(item.lowest_final_wealth),
+                "median_final_wealth": None if item is None else _money(item.median_final_wealth),
+                "highest_final_wealth": (
+                    None if item is None else _money(item.highest_final_wealth)
+                ),
+                "currency": currency.value,
+            }
+        )
+    return {"complete": summary.complete, "configurations": items}
+
+
+def outcome_answer(outcome: UnitOutcome, cohort_date: date) -> OutcomeAnswer:
+    return {**_outcome_fields(outcome), "cohort_date": cohort_date.isoformat()}
+
+
+def trajectories_answer(
+    configuration_index: int,
+    first_cohort: int,
+    trajectories: tuple[CohortTrajectory, ...],
+) -> TrajectoriesAnswer:
+    return {
+        "configuration_index": configuration_index,
+        "first_cohort": first_cohort,
+        "cohorts": [_cohort_answer(item) for item in trajectories],
+    }
+
+
+def _cohort_answer(trajectory: CohortTrajectory) -> CohortAnswer:
+    return {
+        "cohort_index": trajectory.cohort_index,
+        "cohort_date": trajectory.cohort_date.isoformat(),
+        "outcome": _outcome_fields(trajectory.outcome),
+        "months": [
+            {
+                "date": month.date.isoformat(),
+                "wealth": str(month.wealth),
+                "withdrawal": None if month.withdrawal is None else str(month.withdrawal),
+                "drawdown": month.drawdown,
+                "equity_weight": (
+                    None if month.equity_weight is None else str(month.equity_weight)
+                ),
+                "loan": None if month.loan is None else str(month.loan),
+                "net_worth": None if month.net_worth is None else str(month.net_worth),
+            }
+            for month in trajectory.months
+        ],
+    }
+
+
+def _outcome_fields(outcome: UnitOutcome) -> OutcomeFields:
+    return {
+        "configuration_index": outcome.configuration_index,
+        "cohort_index": outcome.cohort_index,
+        "success": outcome.success,
+        "failure_month": outcome.failure_month,
+        "failure_state": outcome.failure_state,
+        "final_wealth": str(outcome.final_wealth.amount),
+        "max_drawdown": outcome.max_drawdown,
+        "months_simulated": outcome.months_simulated,
+    }
+
+
+def _time(value: datetime | None) -> str | None:
+    return None if value is None else value.isoformat()
+
+
+def _money(value: Money) -> str:
+    return str(value.amount)

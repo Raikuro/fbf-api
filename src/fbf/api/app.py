@@ -1,16 +1,15 @@
-"""HTTP routes of the service. No route contains SQL."""
+"""HTTP routes of the service, and the errors that they answer. No route contains SQL."""
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
-import traceback
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
-from datetime import date, datetime
+from functools import partial
 from typing import Annotated, Any
-from urllib.parse import urlsplit
 from uuid import UUID
 
 import psycopg
@@ -19,6 +18,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fbf.core import (
     CoreError,
+    OpenStudy,
     StudyDefinition,
     __version__ as core_version,
     estimate_memory,
@@ -26,23 +26,31 @@ from fbf.core import (
     plan_workers,
     split_cohorts,
 )
-from fbf.core.domain import Currency, Money
-from psycopg.conninfo import conninfo_to_dict
-from psycopg_pool import ConnectionPool, PoolClosed, PoolTimeout
+from psycopg_pool import PoolClosed, PoolTimeout
 from starlette.exceptions import HTTPException
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from fbf.api import __version__
-from fbf.api.database import prepare_schema
+from fbf.api.answers import (
+    EstimateAnswer,
+    HealthAnswer,
+    OutcomePageAnswer,
+    ResultsAnswer,
+    RunAnswer,
+    RunPageAnswer,
+    TrajectoriesAnswer,
+    error_answer,
+    outcome_answer,
+    results_answer,
+    run_answer,
+    trajectories_answer,
+)
+from fbf.api.database import SchemaError, create_pool, prepare_schema, redact
+from fbf.api.middleware import LocalOnlyMiddleware
 from fbf.api.runs import (
-    ConfigurationSummary,
-    ParameterValue,
-    Run,
     RunNotFound,
     RunState,
     RunStateError,
     RunStudyChanged,
-    RunSummary,
     cancel_run,
     create_run,
     get_cohorts,
@@ -58,16 +66,34 @@ from fbf.api.runs import (
 )
 from fbf.api.settings import Settings
 from fbf.api.trajectories import (
-    CohortTrajectory,
+    TrajectoriesBusy,
     TrajectoryOutcomeChanged,
+    TrajectoryOutOfRange,
     TrajectoryUnavailable,
     calculate_trajectories,
 )
 
-_MAX_BODY_BYTES = 1024 * 1024
-_BODY_ROUTES = frozenset({"/estimates", "/runs"})
 _DATABASE_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError, PoolTimeout, PoolClosed)
-_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost"})
+# What Core raises for a definition that it cannot read, or that it can read but cannot run.
+_DEFINITION_ERRORS = (ValueError, TypeError, ArithmeticError, LookupError, RecursionError)
+_STUDY_ERRORS = (ValueError, ArithmeticError, LookupError, CoreError)
+# The integers of the database have nine digits and more, and a run never has that many.
+_AFTER = re.compile(r"([0-9]{1,9}),([0-9]{1,9})")
+_RETRY_AFTER_SECONDS = 5
+
+_DEFINITION_BODY: dict[str, Any] = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "application/json": {
+                "schema": {
+                    "type": "object",
+                    "description": "The text of Core's StudyDefinition.to_text(), as it is",
+                }
+            }
+        },
+    }
+}
 
 _log = logging.getLogger("fbf.api.app")
 
@@ -75,205 +101,56 @@ _log = logging.getLogger("fbf.api.app")
 class ApiError(Exception):
     """An error with a status, a code, and a message for the JSON envelope."""
 
-    def __init__(self, status: int, code: str, message: str) -> None:
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
-
-
-class DatabaseUnavailable(ApiError):
-    """The database does not answer."""
-
-    def __init__(self) -> None:
-        super().__init__(503, "database_unavailable", "the database does not answer")
+        self.headers = headers
 
 
 def _error_code(status: int) -> str:
     return {
         400: "bad_request",
-        403: "forbidden",
         404: "not_found",
         405: "method_not_allowed",
-        409: "conflict",
-        413: "payload_too_large",
-        415: "unsupported_media_type",
-        422: "validation_error",
-        500: "internal_error",
-        503: "database_unavailable",
     }.get(status, "error")
 
 
-def _error_body(code: str, message: str) -> dict[str, dict[str, str]]:
-    return {"error": {"code": code, "message": message}}
-
-
-def _error_response(status: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse(status_code=status, content=_error_body(code, message))
-
-
-def _is_local_host(value: str | None) -> bool:
-    if value is None:
-        return False
-    host = value.strip().lower()
-    if not host or host.startswith("["):
-        return False
-    if host.count(":") == 1:
-        name, port = host.rsplit(":", 1)
-        if not port.isdigit():
-            return False
-    elif ":" in host:
-        return False
-    else:
-        name = host
-    return name in _LOCAL_HOSTS
-
-
-def _is_local_origin(value: str | None) -> bool:
-    if value is None:
-        return False
-    try:
-        parts = urlsplit(value.strip())
-        port = parts.port
-    except ValueError:
-        return False
-    if parts.scheme not in {"http", "https"}:
-        return False
-    if parts.username is not None or parts.password is not None:
-        return False
-    if parts.path not in {"", "/"} or parts.query or parts.fragment:
-        return False
-    if port is not None and not (1 <= port <= 65535):
-        return False
-    return parts.hostname in _LOCAL_HOSTS
-
-
-def _is_json_content_type(value: str | None) -> bool:
-    if value is None:
-        return False
-    return value.split(";", 1)[0].strip().lower() == "application/json"
-
-
-async def _send_error(send: Send, status: int, code: str, message: str) -> None:
-    body = json.dumps(_error_body(code, message)).encode("utf-8")
-    await send(
-        {
-            "type": "http.response.start",
-            "status": status,
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"content-length", str(len(body)).encode("ascii")),
-            ],
-        }
+def _error_response(
+    status: int, code: str, message: str, headers: dict[str, str] | None = None
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status, content=error_answer(code, message), headers=headers
     )
-    await send({"type": "http.response.body", "body": body})
-
-
-class LocalOnlyMiddleware:
-    """Refuse foreign hosts and origins, and requests with a body over the limit."""
-
-    def __init__(self, app: ASGIApp) -> None:
-        self.app = app
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-        headers: dict[str, str] = {}
-        for raw_name, raw_value in scope.get("headers", []):
-            headers[raw_name.decode("latin-1").lower()] = raw_value.decode("latin-1")
-        if not _is_local_host(headers.get("host")):
-            await _send_error(send, 403, "forbidden_host", "the Host is not local")
-            return
-        method = scope.get("method", "GET")
-        path = scope.get("path", "")
-        if (
-            method in {"POST", "PUT", "PATCH", "DELETE"}
-            and "origin" in headers
-            and not _is_local_origin(headers.get("origin"))
-        ):
-            await _send_error(send, 403, "forbidden_origin", "the Origin is not local")
-            return
-        if method == "POST" and path in _BODY_ROUTES and not _is_json_content_type(
-            headers.get("content-type")
-        ):
-            await _send_error(
-                send, 415, "unsupported_media_type", "Content-Type must be application/json"
-            )
-            return
-        content_length = headers.get("content-length")
-        if content_length is not None:
-            try:
-                if int(content_length) > _MAX_BODY_BYTES:
-                    await _send_error(send, 413, "payload_too_large", "the body is too large")
-                    return
-            except ValueError:
-                pass
-        body = bytearray()
-        while True:
-            message = await receive()
-            if message["type"] == "http.disconnect":
-                return
-            body.extend(message.get("body", b""))
-            if len(body) > _MAX_BODY_BYTES:
-                await _send_error(send, 413, "payload_too_large", "the body is too large")
-                return
-            if not message.get("more_body", False):
-                break
-        replayed = False
-        buffered = bytes(body)
-
-        async def replay_receive() -> Message:
-            nonlocal replayed
-            if not replayed:
-                replayed = True
-                return {"type": "http.request", "body": buffered, "more_body": False}
-            return await receive()
-
-        await self.app(scope, replay_receive, send)
-
-
-def _sanitize(text: str, settings: Settings) -> str:
-    """Remove the database URL and its password from a log text."""
-    try:
-        password = conninfo_to_dict(settings.database_url).get("password")
-    except psycopg.Error:
-        password = None
-    if isinstance(password, str) and password:
-        text = text.replace(password, "***")
-    if settings.database_url:
-        text = text.replace(settings.database_url, "***")
-    return text
-
-
-def _prepare_once(app: FastAPI, connection: psycopg.Connection) -> None:
-    if app.state.schema_ready:
-        return
-    with app.state.schema_lock:
-        if not app.state.schema_ready:
-            prepare_schema(connection)
-            app.state.schema_ready = True
-
-
-def _ensure_schema(app: FastAPI) -> None:
-    if app.state.schema_ready:
-        return
-    try:
-        with app.state.pool.connection(timeout=3.0) as connection:
-            _prepare_once(app, connection)
-    except _DATABASE_ERRORS as error:
-        raise DatabaseUnavailable() from error
 
 
 @contextmanager
 def _database(request: Request) -> Iterator[psycopg.Connection]:
     app = request.app
     try:
-        with app.state.pool.connection(timeout=3.0) as connection:
-            _prepare_once(app, connection)
+        with app.state.pool.connection() as connection:
+            if not app.state.schema_ready:
+                with app.state.schema_lock:
+                    if not app.state.schema_ready:
+                        prepare_schema(connection)
+                        app.state.schema_ready = True
             yield connection
+    except SchemaError as error:
+        raise ApiError(503, "wrong_schema", str(error)) from error
     except _DATABASE_ERRORS as error:
-        raise DatabaseUnavailable() from error
+        # An error that the server reports, such as a query that takes too long. Failures to
+        # connect have no code, and the pool reports them.
+        if isinstance(error, psycopg.Error) and error.sqlstate is not None:
+            url = app.state.settings.database_url
+            _log.warning("database error: %s", redact(str(error), url))
+        raise ApiError(503, "database_unavailable", "the database does not answer") from error
 
 
 async def _definition_text(request: Request) -> str:
@@ -287,172 +164,50 @@ async def _definition_text(request: Request) -> str:
 def _parse_definition(text: str) -> StudyDefinition:
     try:
         definition = StudyDefinition.from_text(text)
-    except ValueError as error:
+        # A lone surrogate, in any string, could be stored but never written in an answer.
+        json.dumps(json.loads(definition.to_text()), ensure_ascii=False).encode()
+    except _DEFINITION_ERRORS as error:
         raise ApiError(400, "invalid_definition", str(error)) from error
     if "\x00" in definition.config.name:
         raise ApiError(400, "invalid_definition", "the study name contains a NUL character")
     return definition
 
 
-def _open_definition(definition: StudyDefinition, settings: Settings) -> Any:
+@contextmanager
+def _running_study() -> Iterator[None]:
+    """Answer the errors of Core while it loads the data of a study or plans its run."""
     try:
-        return open_study(definition, str(settings.data_dir))
-    except (ValueError, CoreError) as error:
+        yield
+    except OSError as error:
+        # The message has the path of the file, so it goes only to the log.
+        _log.warning("cannot read the data: %s", error)
+        raise ApiError(
+            503, "data_unavailable", "the data files of the service cannot be read"
+        ) from error
+    except _STUDY_ERRORS as error:
         raise ApiError(422, "definition_cannot_run", str(error)) from error
 
 
-def _time(value: datetime | None) -> str | None:
-    return None if value is None else value.isoformat()
-
-
-def _money(value: Money | None) -> str | None:
-    return None if value is None else str(value.amount)
-
-
-def _run_json(run: Run) -> dict[str, Any]:
-    return {
-        "uuid": str(run.uuid),
-        "study_name": run.study_name,
-        "definition_hash": run.definition_hash,
-        "data_hash": run.data_hash,
-        "core_version": run.core_version,
-        "state": run.state,
-        "units": run.units,
-        "batches_total": run.batches_total,
-        "batches_completed": run.batches_completed,
-        "progress": {
-            "units": run.units,
-            "batches_total": run.batches_total,
-            "batches_completed": run.batches_completed,
-        },
-        "estimate": {
-            "units": run.estimate.units,
-            "run_bytes": run.estimate.run_bytes,
-            "batch_units": run.estimate.batch_units,
-            "batch_bytes": run.estimate.batch_bytes,
-        },
-        "workers": run.workers,
-        "created_at": _time(run.created_at),
-        "started_at": _time(run.started_at),
-        "finished_at": _time(run.finished_at),
-        "times": {
-            "created_at": _time(run.created_at),
-            "started_at": _time(run.started_at),
-            "finished_at": _time(run.finished_at),
-        },
-        "error": run.error,
-    }
-
-
-def _outcome_fields(outcome: Any) -> dict[str, Any]:
-    return {
-        "configuration_index": outcome.configuration_index,
-        "cohort_index": outcome.cohort_index,
-        "success": outcome.success,
-        "failure_month": outcome.failure_month,
-        "failure_state": outcome.failure_state,
-        "final_wealth": str(outcome.final_wealth.amount),
-        "max_drawdown": outcome.max_drawdown,
-        "months_simulated": outcome.months_simulated,
-    }
-
-
-def _outcome_json(outcome: Any, cohort_date: date) -> dict[str, Any]:
-    return _outcome_fields(outcome) | {"cohort_date": cohort_date.isoformat()}
-
-
-def _results_json(
-    summary: RunSummary,
-    configurations: tuple[Mapping[str, ParameterValue], ...],
-    currency: Currency,
-) -> dict[str, Any]:
-    saved: dict[int, ConfigurationSummary] = {
-        item.configuration_index: item for item in summary.configurations
-    }
-    items = []
-    for index, parameters in enumerate(configurations):
-        item = saved.get(index)
-        items.append(
-            {
-                "configuration_index": index,
-                "parameters": dict(parameters),
-                "simulations": 0 if item is None else item.simulations,
-                "successes": 0 if item is None else item.successes,
-                "lowest_final_wealth": None if item is None else _money(item.lowest_final_wealth),
-                "median_final_wealth": None if item is None else _money(item.median_final_wealth),
-                "highest_final_wealth": (
-                    None if item is None else _money(item.highest_final_wealth)
-                ),
-                "currency": currency.value,
-            }
-        )
-    return {"complete": summary.complete, "configurations": items}
-
-
-def _trajectory_json(trajectory: CohortTrajectory) -> dict[str, Any]:
-    return {
-        "cohort_index": trajectory.cohort_index,
-        "cohort_date": trajectory.cohort_date.isoformat(),
-        "outcome": _outcome_fields(trajectory.outcome),
-        "months": [
-            {
-                "date": month.date.isoformat(),
-                "wealth": str(month.wealth),
-                "withdrawal": None if month.withdrawal is None else str(month.withdrawal),
-                "drawdown": month.drawdown,
-                "equity_weight": (
-                    None if month.equity_weight is None else str(month.equity_weight)
-                ),
-                "loan": None if month.loan is None else str(month.loan),
-                "net_worth": None if month.net_worth is None else str(month.net_worth),
-            }
-            for month in trajectory.months
-        ],
-    }
+def _open_definition(text: str, settings: Settings) -> OpenStudy:
+    definition = _parse_definition(text)
+    with _running_study():
+        return open_study(definition, str(settings.data_dir))
 
 
 def _parse_after(value: str | None) -> tuple[int, int] | None:
     if value is None:
         return None
-    text = value.strip()
-    try:
-        if text.startswith("["):
-            parts = json.loads(text)
-            if not isinstance(parts, list) or len(parts) != 2:
-                raise ValueError
-            configuration, cohort = parts
-        else:
-            separator = "," if "," in text else ":"
-            configuration_text, cohort_text = text.split(separator, 1)
-            configuration, cohort = int(configuration_text), int(cohort_text)
-        if (
-            isinstance(configuration, bool)
-            or isinstance(cohort, bool)
-            or not isinstance(configuration, int)
-            or not isinstance(cohort, int)
-            or configuration < 0
-            or cohort < 0
-        ):
-            raise ValueError
-    except (ValueError, json.JSONDecodeError) as error:
-        raise ApiError(
-            422, "validation_error", "after must be configuration_index,cohort_index"
-        ) from error
-    return configuration, cohort
+    match = _AFTER.fullmatch(value)
+    if match is None:
+        raise ApiError(422, "validation_error", "after must be configuration_index,cohort_index")
+    return int(match[1]), int(match[2])
 
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
-    settings: Settings = app.state.settings
+    # The pool logs every attempt to connect. The reason is logged once, by database.py.
     logging.getLogger("psycopg.pool").disabled = True
-    pool: ConnectionPool[psycopg.Connection] = ConnectionPool(
-        conninfo=settings.database_url,
-        min_size=0,
-        max_size=10,
-        kwargs={"autocommit": True, "connect_timeout": 10},
-        open=False,
-        timeout=3.0,
-    )
+    pool = create_pool(app.state.settings)
     app.state.pool = pool
     app.state.schema_ready = False
     app.state.schema_lock = threading.Lock()
@@ -467,11 +222,11 @@ def create_app(settings: Settings) -> FastAPI:
     """Build the application with its routes and lifespan."""
     app = FastAPI(title="fbf-api", version=__version__, lifespan=_lifespan)
     app.state.settings = settings
-    app.add_middleware(LocalOnlyMiddleware)
+    app.add_middleware(LocalOnlyMiddleware, database_url=settings.database_url)
 
     @app.exception_handler(ApiError)
     async def api_error(_: Request, error: ApiError) -> JSONResponse:
-        return _error_response(error.status, error.code, error.message)
+        return _error_response(error.status, error.code, error.message, error.headers)
 
     @app.exception_handler(RunNotFound)
     async def run_not_found(_: Request, error: RunNotFound) -> JSONResponse:
@@ -495,6 +250,15 @@ def create_app(settings: Settings) -> FastAPI:
     ) -> JSONResponse:
         return _error_response(409, "trajectories_changed", str(error))
 
+    @app.exception_handler(TrajectoryOutOfRange)
+    async def trajectory_out_of_range(_: Request, error: TrajectoryOutOfRange) -> JSONResponse:
+        return _error_response(422, "validation_error", str(error))
+
+    @app.exception_handler(TrajectoriesBusy)
+    async def trajectories_busy(_: Request, error: TrajectoriesBusy) -> JSONResponse:
+        headers = {"Retry-After": str(_RETRY_AFTER_SECONDS)}
+        return _error_response(503, "busy", str(error), headers)
+
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, error: RequestValidationError) -> JSONResponse:
         details = []
@@ -508,28 +272,19 @@ def create_app(settings: Settings) -> FastAPI:
         message = error.detail if isinstance(error.detail, str) else "request failed"
         return _error_response(error.status_code, _error_code(error.status_code), message)
 
-    @app.exception_handler(Exception)
-    async def unexpected(_: Request, error: Exception) -> JSONResponse:
-        trace = "".join(traceback.format_exception(type(error), error, error.__traceback__))
-        _log.error("unexpected error:\n%s", _sanitize(trace, settings))
-        return _error_response(500, "internal_error", "internal server error")
-
     @app.get("/health")
-    def health(request: Request) -> dict[str, str]:
+    def health(request: Request) -> HealthAnswer:
         with _database(request) as connection:
             connection.execute("SELECT 1")
         return {"version": __version__, "core_version": core_version}
 
-    @app.post("/estimates")
-    def estimate(text: Annotated[str, Depends(_definition_text)]) -> dict[str, Any]:
-        definition = _parse_definition(text)
-        study = _open_definition(definition, settings)
-        try:
+    @app.post("/estimates", openapi_extra=_DEFINITION_BODY)
+    def estimate(text: Annotated[str, Depends(_definition_text)]) -> EstimateAnswer:
+        study = _open_definition(text, settings)
+        with _running_study():
             plan = plan_workers(study, memory_limit_bytes=settings.memory_limit_bytes)
             estimate_value = estimate_memory(study, max_units=plan.max_units)
             batches = split_cohorts(study, max_units=plan.max_units)
-        except ValueError as error:
-            raise ApiError(422, "definition_cannot_run", str(error)) from error
         return {
             "study_name": study.definition.config.name,
             "simulations": estimate_value.units,
@@ -537,25 +292,20 @@ def create_app(settings: Settings) -> FastAPI:
             "batch_units": estimate_value.batch_units,
             "batch_bytes": estimate_value.batch_bytes,
             "batches": len(batches),
-            "workers": plan.workers,
+            "workers": min(plan.workers, settings.max_workers),
         }
 
-    @app.post("/runs", status_code=202)
+    @app.post("/runs", status_code=202, openapi_extra=_DEFINITION_BODY)
     def create_run_route(
-        request: Request, text: Annotated[str, Depends(_definition_text)]
-    ) -> JSONResponse:
-        definition = _parse_definition(text)
-        study = _open_definition(definition, settings)
-        try:
-            with _database(request) as connection:
-                run = create_run(connection, study, settings)
-        except ValueError as error:
-            raise ApiError(422, "definition_cannot_run", str(error)) from error
-        return JSONResponse(
-            status_code=202,
-            content=_run_json(run),
-            headers={"Location": f"/runs/{run.uuid}"},
-        )
+        request: Request,
+        response: Response,
+        text: Annotated[str, Depends(_definition_text)],
+    ) -> RunAnswer:
+        study = _open_definition(text, settings)
+        with _running_study(), _database(request) as connection:
+            run = create_run(connection, study, settings)
+        response.headers["Location"] = f"/runs/{run.uuid}"
+        return run_answer(run, settings.max_workers)
 
     @app.get("/runs")
     def list_runs_route(
@@ -563,57 +313,70 @@ def create_app(settings: Settings) -> FastAPI:
         state: RunState | None = None,
         limit: Annotated[int, Query(ge=1, le=200)] = 50,
         before: UUID | None = None,
-    ) -> dict[str, Any]:
+    ) -> RunPageAnswer:
         with _database(request) as connection:
             rows = list_runs(connection, state, limit=limit + 1, before=before)
         next_value: str | None = None
         if len(rows) > limit:
             rows = rows[:limit]
             next_value = str(rows[-1].uuid)
-        return {"runs": [_run_json(run) for run in rows], "next": next_value}
+        return {
+            "runs": [run_answer(run, settings.max_workers) for run in rows],
+            "next": next_value,
+        }
 
     @app.get("/runs/{uuid}")
-    def get_run_route(request: Request, uuid: UUID) -> dict[str, Any]:
+    def get_run_route(request: Request, uuid: UUID) -> RunAnswer:
         with _database(request) as connection:
-            return _run_json(get_run(connection, uuid))
+            return run_answer(get_run(connection, uuid), settings.max_workers)
 
     @app.post("/runs/{uuid}/pause")
-    def pause_run_route(request: Request, uuid: UUID) -> dict[str, Any]:
+    def pause_run_route(request: Request, uuid: UUID) -> RunAnswer:
         with _database(request) as connection:
-            return _run_json(pause_run(connection, uuid))
+            return run_answer(pause_run(connection, uuid), settings.max_workers)
 
     @app.post("/runs/{uuid}/resume")
-    def resume_run_route(request: Request, uuid: UUID) -> dict[str, Any]:
+    def resume_run_route(request: Request, uuid: UUID) -> RunAnswer:
         with _database(request) as connection:
-            return _run_json(resume_run(connection, uuid))
+            return run_answer(resume_run(connection, uuid), settings.max_workers)
 
     @app.post("/runs/{uuid}/cancel")
-    def cancel_run_route(request: Request, uuid: UUID) -> dict[str, Any]:
+    def cancel_run_route(request: Request, uuid: UUID) -> RunAnswer:
         with _database(request) as connection:
-            return _run_json(cancel_run(connection, uuid))
+            return run_answer(cancel_run(connection, uuid), settings.max_workers)
 
-    @app.get("/runs/{uuid}/definition")
+    @app.get(
+        "/runs/{uuid}/definition",
+        response_class=Response,
+        responses={200: _DEFINITION_BODY["requestBody"]},
+    )
     def get_definition_route(request: Request, uuid: UUID) -> Response:
         with _database(request) as connection:
             text = get_definition_text(connection, uuid)
         return Response(content=text, media_type="application/json")
 
     @app.get("/runs/{uuid}/results")
-    def get_results_route(request: Request, uuid: UUID) -> dict[str, Any]:
+    def get_results_route(request: Request, uuid: UUID) -> ResultsAnswer:
         with _database(request) as connection:
             summary = summarize_results(connection, uuid)
             configurations = get_configurations(connection, uuid)
             currency = get_currency(connection, uuid)
-        return _results_json(summary, configurations, currency)
+        return results_answer(summary, configurations, currency)
 
     @app.get("/runs/{uuid}/outcomes")
     def get_outcomes_route(
         request: Request,
         uuid: UUID,
-        configuration_index: Annotated[int | None, Query(ge=0)] = None,
+        configuration_index: Annotated[int | None, Query(ge=0, lt=2**31)] = None,
         after: str | None = None,
         limit: Annotated[int, Query(ge=1, le=10_000)] = 1000,
-    ) -> dict[str, Any]:
+    ) -> OutcomePageAnswer:
+        """Saved simulations, by configuration and cohort, one page at a time.
+
+        Pass `next` as `after` to read the following page. While a run is unfinished, more
+        simulations can be saved before the place that a page has reached. So a listing is whole
+        only if its first page said `complete: true`.
+        """
         parsed_after = _parse_after(after)
         with _database(request) as connection:
             complete = get_run(connection, uuid).state == "completed"
@@ -633,36 +396,49 @@ def create_app(settings: Settings) -> FastAPI:
         return {
             "complete": complete,
             "outcomes": [
-                _outcome_json(outcome, cohorts[outcome.cohort_index]) for outcome in outcomes
+                outcome_answer(outcome, cohorts[outcome.cohort_index]) for outcome in outcomes
             ],
             "next": next_value,
         }
 
-    @app.get("/runs/{uuid}/trajectories")
+    # The answer is only described by its model: checking megabytes against it would be slow.
+    @app.get(
+        "/runs/{uuid}/trajectories",
+        response_class=JSONResponse,
+        responses={200: {"model": TrajectoriesAnswer}},
+    )
     def get_trajectories_route(
         request: Request,
         uuid: UUID,
         configuration_index: Annotated[int, Query(ge=0)],
         first_cohort: Annotated[int, Query(ge=0)],
         cohorts: Annotated[int, Query(ge=1, le=100)] = 1,
-    ) -> dict[str, Any]:
+    ) -> Response:
         try:
-            _ensure_schema(request.app)
             trajectories = calculate_trajectories(
-                request.app.state.pool,
+                partial(_database, request),
                 settings,
                 uuid,
                 configuration_index,
                 range(first_cohort, first_cohort + cohorts),
             )
-        except _DATABASE_ERRORS as error:
-            raise DatabaseUnavailable() from error
-        except ValueError as error:
-            raise ApiError(422, "validation_error", str(error)) from error
-        return {
-            "configuration_index": configuration_index,
-            "first_cohort": first_cohort,
-            "cohorts": [_trajectory_json(item) for item in trajectories],
-        }
+        except TrajectoryOutOfRange:
+            raise
+        except OSError as error:
+            _log.warning("cannot read the data: %s", error)
+            raise ApiError(
+                409, "data_unavailable", "the data files of the service cannot be read"
+            ) from error
+        except _STUDY_ERRORS as error:
+            _log.warning("the study of run %s cannot be opened: %s", uuid, error)
+            raise ApiError(
+                409,
+                "trajectories_changed",
+                "the study of this run cannot run with the current data. Run the study again",
+            ) from error
+        # Built here, in a thread of its own, so that megabytes are not written on the event loop.
+        return JSONResponse(
+            trajectories_answer(configuration_index, first_cohort, trajectories)
+        )
 
     return app
