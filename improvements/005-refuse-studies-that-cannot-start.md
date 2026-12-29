@@ -1,6 +1,6 @@
 # 005 - Refuse a Study with a Capital That Is Not Positive
 
-- **Status:** proposed
+- **Status:** approved
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-29
