@@ -37,7 +37,12 @@ asks, for one configuration and a limited number of cohorts, and only if their o
 those stored.
 
 **Why:** What took space was what was stored, not the engine: 415 KB for each simulation of 30 years with
-its monthly values, or about 195 GB for the grid of 313,020 simulations.
+its monthly values, or about 195 GB for the grid of 313,020 simulations. With this decision, that grid takes
+36.7 MB: 23.3 MB of rows and 13.4 MB of its index. With 8 workers it is run and stored in 3.6 seconds
+(measured on 2026-12-29).
+
+A row holds the internal number of its run, and the indexes of its configuration and its cohort, which are
+the only key. The run holds what is equal in all its rows, such as the currency.
 
 **Consequence:** After a change of data or of Core, the trajectories of an old run may be refused. Run the
 study again.
@@ -49,16 +54,42 @@ study again.
 **Decision:** One permanent supervisor starts the workers. A worker is a process that runs many batches
 of a single run and ends when none is left. Runs are served in order of arrival: a later run gets
 workers only when the earlier ones have no batch waiting. The number of workers follows from the memory
-estimate of the run, the memory limit of the service, and the processors. Each worker has a hard
-memory limit, which is its estimate.
+estimate of the run, the memory limit of the service, and the processors.
+
+Each worker has a hard memory limit, which is its estimate, applied to its private memory with
+`RLIMIT_DATA`. It runs with one thread. An allocation over the limit fails, and the run fails saying that
+the worker ran out of memory.
 
 **Why:** A process keeps memory after it runs a study, so a worker shared by different runs would need the
 limit of the largest one, and idle workers would hold about 160 MB each. A new worker costs about 0.35
 seconds, once for each run. With a single supervisor, nobody else can hold a batch when it starts, so it
 returns the interrupted ones to the queue without waiting for a timeout.
 
+A worker also shows about 120 MiB of resident file pages, almost all of them libraries. All the workers
+share them and Linux can discard them, so they are not part of the limit. The estimate of Core includes
+them, which leaves a margin. In MiB, the largest of all the workers of each study, which ran up to 40
+batches, and started without the compiled kernels (2026-12-29):
+
+| Study | Estimate and limit | `VmData`, which is limited | Peak resident, with files |
+|---|---:|---:|---:|
+| `ern_grid` | 228 | 182 | 250 |
+| `ern_part2` | 215 | 172 | 231 |
+| `ern_part3_replication` | 240 | 192 | 255 |
+| `ern_part19` | 330 | 257 | 331 |
+| `ern_part20` | 296 | 157 | 253 |
+| `ern_part42` | 233 | 166 | 247 |
+| `ern_part49` | 258 | 210 | 273 |
+| `ern_part52` | 333 | 243 | 343 |
+| `ern_success_grid_2016` | 217 | 167 | 236 |
+
+With the default threads, `VmData` is about 550 MiB larger on a computer with 16 processors, because each
+thread reserves memory that it does not use. This is why a worker has one thread.
+
 **Alternatives rejected:** Permanent workers shared by all runs, for the reason above. Leases with a
-heartbeat, which are needed only with several supervisors.
+heartbeat, which are needed only with several supervisors. For the memory limit: polling the resident
+memory, which would stop most of these studies because of the shared files, and would miss a peak between
+two polls. A cgroup through `systemd-run --user`, which needs a user session of systemd, and kills the worker
+without a message.
 
 ---
 

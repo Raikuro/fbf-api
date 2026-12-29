@@ -217,7 +217,7 @@ def _start_workers(
                 len(workers) >= settings.max_workers
                 or used + run.worker_bytes > settings.memory_limit_bytes
             ):
-                return
+                break
             worker_id = uuid4()
             workers[worker_id] = _start_worker(run, worker_id)
             alive += 1

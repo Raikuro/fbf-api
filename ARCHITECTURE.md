@@ -34,6 +34,16 @@ batch, and calculates trajectories.
 The server and the supervisor share only the database, so either can restart without the other. A run
 sent while there is no supervisor stays `queued`.
 
+The three read the same environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FBF_API_DATABASE_URL` | required | PostgreSQL URL, with its password |
+| `FBF_API_DATA_DIR` | required | Directory with the datasets of Core |
+| `FBF_API_MEMORY_LIMIT_MB` | half of the physical memory | MiB for all the workers together |
+| `FBF_API_MAX_WORKERS` | processors available to the process | Workers at one time |
+| `FBF_API_PORT` | 8765 | Port of the server |
+
 ## 3. Modules
 
 | Module | Contents |
@@ -54,13 +64,14 @@ sent while there is no supervisor stays `queued`.
 |---|---|
 | `studies` | Study definition, by its hash: the canonical text of `StudyDefinition` |
 | `runs` | Run: UUID, state, data hash, Core version, plan of batches and workers, cohort dates, and configurations |
-| `batches` | Range of cohorts of a run: state, attempts, token of its worker, and error |
+| `batches` | Range of cohorts of a run: state, deaths of its workers, current worker and token, and error |
 | `outcomes` | Simulation: the fields of Core's `UnitOutcome`, and nothing that the study already says |
 
 Monthly values are not stored. They are calculated again for one configuration, and their outcomes are
 compared with the stored ones, because another version of Core could give others.
 
-A database with another schema version is refused. There are no migrations while no version is published.
+`schema_version` has a single row. An empty database gets the tables. One with another schema version, or
+with the tables of another program, is refused. There are no migrations while no version is published.
 
 ## 5. Life of a Run
 
@@ -69,18 +80,24 @@ A database with another schema version is refused. There are no migrations while
           ▼                               │
 queued ──► running ──► completed          │
   │           │                           │
-  │           ├──► failed ────────────────┤
+  ├───────────┼──► failed ────────────────┤
   ├───────────┼──► paused ────────────────┘
   └───────────┴──► cancelled
 ```
 
+A paused run can also become `cancelled`, or, when its last running batches end, `completed` or `failed`.
+
 * **queued:** no batch has started since it was created or resumed. **running:** some batch has.
 * **paused:** no batch starts. Those already running end and are saved.
 * **cancelled:** final. Its workers are stopped. Its saved batches remain.
-* **failed:** a batch raised an error, or its worker died three times. The run keeps the error. Its other
+* **failed:** a batch raised an error, or its worker died three times. Also when three workers died before
+  they took a batch, or a worker needs more than the memory limit. The run keeps the error. Its other
   workers are stopped.
 * **completed:** every batch is saved. Final.
-* **resume** works from `paused` and `failed`, and runs only the batches that are not saved.
+* **resume** works from `paused` and `failed`, and runs only the batches that are not saved. The run
+  becomes `queued`, or `running` if a batch that was running when it was paused has not ended.
+
+A worker that the supervisor stops, or that dies with it, does not count as a death.
 
 ## 6. Invariants
 
@@ -91,4 +108,7 @@ queued ──► running ──► completed          │
 3. A run is `completed` only when all its batches are.
 4. All the batches of a run use the data hash and the Core version with which it was created. If they
    have changed, the run fails and says so.
-5. The workers alive at one time never add up to more than the memory limit of the service.
+5. The estimates of the workers alive at one time never add up to more than the memory limit of the
+   service. No worker can have more private memory than its estimate (D003).
+6. Each change of a run or its batches locks the row of the run first, so changes of one run happen one by
+   one and cannot deadlock. The outcomes are written before that lock, because writing them takes longer.

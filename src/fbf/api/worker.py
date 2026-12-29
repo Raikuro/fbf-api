@@ -23,9 +23,6 @@ from fbf.api.settings import Settings
 
 _PR_SET_PDEATHSIG = 1
 
-# Private memory that the libraries reserve and do not use, measured in D003.
-_RESERVED_BYTES = 64 * 2**20
-
 
 def _die_with_supervisor(supervisor_pid: int) -> None:
     libc = ctypes.CDLL(None, use_errno=True)
@@ -34,11 +31,6 @@ def _die_with_supervisor(supervisor_pid: int) -> None:
     # It may have died before that call.
     if os.getppid() != supervisor_pid:
         sys.exit("the supervisor has died")
-
-
-def _limit_memory(worker_bytes: int) -> None:
-    limit = worker_bytes + _RESERVED_BYTES
-    resource.setrlimit(resource.RLIMIT_DATA, (limit, limit))
 
 
 def _is_out_of_memory(error: BaseException | None) -> bool:
@@ -62,7 +54,8 @@ def _describe(error: Exception, worker_bytes: int) -> str:
 def work(connection: psycopg.Connection, settings: Settings, run: UUID, worker: UUID) -> None:
     """Run batches until none is queued, the run stops, or this worker loses its batch."""
     worker_bytes = get_run(connection, run).estimate.batch_bytes
-    _limit_memory(worker_bytes)
+    # Private memory only. The files of the libraries are shared by all the workers (D003).
+    resource.setrlimit(resource.RLIMIT_DATA, (worker_bytes, worker_bytes))
     study: OpenStudy | None = None
     while (batch := claim_batch(connection, run, worker)) is not None:
         failure = None
