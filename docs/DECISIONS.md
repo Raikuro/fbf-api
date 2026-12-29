@@ -38,8 +38,8 @@ those stored.
 
 **Why:** What took space was what was stored, not the engine: 415 KB for each simulation of 30 years with
 its monthly values, or about 195 GB for the grid of 313,020 simulations. With this decision, that grid takes
-36.7 MB: 23.3 MB of rows and 13.4 MB of its index. With 8 workers it is run and stored in 3.6 seconds
-(measured on 2026-12-29).
+37 MB: 23 MB of rows and 14 MB of their index. With 8 workers it is run and stored in 3.7 seconds (measured
+on 2026-12-29).
 
 A row holds the internal number of its run, and the indexes of its configuration and its cohort, which are
 the only key. The run holds what is equal in all its rows, such as the currency.
