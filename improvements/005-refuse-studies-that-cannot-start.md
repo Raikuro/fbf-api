@@ -1,6 +1,6 @@
 # 005 - Refuse a Study with a Capital That Is Not Positive
 
-- **Status:** approved
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-29
@@ -23,4 +23,8 @@ answers 400 or 422 before it stores anything.
 
 ## Acceptance criteria
 
-- [ ] No run is created for a capital that is not above 0.
+- [x] No run is created for a capital that is not above 0.
+
+## Resolution
+
+`StudyDefinition` of Core refuses it, so both routes answer 400 `invalid_definition` and store nothing.

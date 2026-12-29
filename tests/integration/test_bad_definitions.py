@@ -73,6 +73,19 @@ def test_an_odd_definition_is_refused(client: TestClient, text: str, status: int
         assert response.json()["error"]["code"] in {"invalid_definition", "definition_cannot_run"}
 
 
+@pytest.mark.parametrize("amount", ["0", "-5"])
+def test_a_capital_that_is_not_above_0_is_refused(client: TestClient, amount: str) -> None:
+    payload = json.loads(small_study(last=date(1928, 12, 1)).definition.to_text())
+    payload["initial_wealth"]["amount"] = amount
+    for path in ("/estimates", "/runs"):
+        response = _post(client, path, json.dumps(payload))
+        assert response.status_code == 400, response.text
+        error = response.json()["error"]
+        assert error["code"] == "invalid_definition"
+        assert "initial_wealth: must be above 0" in error["message"]
+    assert client.get("/runs").json()["runs"] == []
+
+
 def test_a_lone_surrogate_in_a_parameter_is_400(client: TestClient) -> None:
     # It would be stored, and then the results of the run could not be written.
     study = shipped_study("ern_part20.yaml")
