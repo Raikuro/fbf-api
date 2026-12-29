@@ -41,13 +41,15 @@ The three read the same settings, listed in [`README.md`](README.md#settings).
 | Module | Contents |
 |---|---|
 | `settings.py` | Settings, read from environment variables |
-| `schema.sql`, `database.py` | Tables, and the connection that creates or checks them |
+| `schema.sql`, `database.py` | Tables, the connection that creates or checks them, and the pool of the server |
 | `runs.py` | Runs: create, read, list, pause, cancel, resume, and their results |
 | `queue.py` | Batches: claim, save, fail, and return to the queue |
 | `worker.py` | One worker process |
 | `supervisor.py` | Which workers to start and stop |
 | `trajectories.py` | Monthly values, calculated on request |
-| `app.py` | HTTP routes, with no SQL |
+| `app.py` | HTTP routes and their errors, with no SQL |
+| `answers.py` | Types of the JSON answers, and how to build them |
+| `middleware.py` | Checks of D005, limit of the body, and unexpected errors |
 | `main.py` | Commands |
 
 ## 4. Data

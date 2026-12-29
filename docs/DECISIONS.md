@@ -107,8 +107,8 @@ the run could continue.
 ## D005. Only This Computer
 
 **Decision:** The server listens only on the loopback address, with no setting to change it, and has no
-authentication. It refuses a request whose `Host` is not local and a study that is not sent as
-`application/json`.
+authentication. It refuses a request whose `Host` is not local, a change whose `Origin` is not local,
+and a study that is not sent as `application/json`.
 
 **Why:** Without authentication, another computer must not reach it. A web page open in the browser of the
-same computer could, and those two checks stop it.
+same computer could, and those checks stop it.

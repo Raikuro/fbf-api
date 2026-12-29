@@ -66,10 +66,12 @@ running stays `queued`.
 
 ## Example
 
-Make the study definition text with Core from a YAML study:
+Make the study definition text with Core from a YAML study. Reading YAML needs PyYAML, which the
+service does not:
 
 ```bash
-python - <<'PY'
+.venv/bin/pip install pyyaml
+.venv/bin/python - <<'PY'
 from decimal import Decimal
 from pathlib import Path
 from fbf.core import StudyConfiguration, StudyDefinition
@@ -77,7 +79,7 @@ from fbf.core.domain import Currency, Money
 from fbf.core.study import load_yaml
 
 config = StudyConfiguration.from_yaml(
-    load_yaml("../fbf-core/examples/studies/ern_part49.yaml")
+    load_yaml(Path("../fbf-core/examples/studies/ern_part49.yaml"))
 )
 definition = StudyDefinition(config, Money(Decimal("1000000"), Currency.EUR))
 Path("study.json").write_text(definition.to_text(), encoding="utf-8")
