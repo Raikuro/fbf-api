@@ -5,11 +5,11 @@ stopping. It holds one current state, not a log: Git keeps earlier ones.
 
 - **Done last:** the service, complete: storage, queue, workers, HTTP, and trajectories.
 - **In progress:** nothing.
-- **Waiting for the owner:** approval of cards [003](improvements/003-limit-configurations.md) and
-  [004](improvements/004-withdrawal-rate-searches.md). The repository has no remote yet: creating it on GitHub
-  needs the owner's approval.
-- **Next step:** follow the order of work in `../fbf-core/docs/ROADMAP.md`. The clients are next. They cannot
-  move their withdrawal-rate searches here before card 004.
+- **Waiting for the owner:** the limit of card [003](improvements/003-limit-configurations.md), and whether card
+  [004](improvements/004-withdrawal-rate-searches.md), which is approved, runs a search as a study. The repository
+  has no remote yet: creating it on GitHub needs the owner's approval.
+- **Next step:** card 004, and then the order of work in `../fbf-core/docs/ROADMAP.md`. The clients cannot move
+  their withdrawal-rate searches here before it.
 
 ## Known test failures
 
