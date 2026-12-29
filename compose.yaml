@@ -9,12 +9,15 @@ services:
       POSTGRES_USER: fbf
       POSTGRES_DB: fbf
       POSTGRES_PASSWORD: ${FBF_API_DB_PASSWORD:?set it in .env}
-    ports:
-      - "127.0.0.1:${FBF_API_DB_PORT:-5432}:5432"
+      # By default the image accepts connections from 127.0.0.1 without the password.
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    # The network of the computer, because a VPN can take the route to the ports that Docker publishes.
+    network_mode: host
+    command: ["-c", "listen_addresses=127.0.0.1", "-c", "port=${FBF_API_DB_PORT:-5432}"]
     volumes:
       - database:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fbf -d fbf"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p ${FBF_API_DB_PORT:-5432} -U fbf -d fbf"]
       interval: 2s
       timeout: 3s
       retries: 30
