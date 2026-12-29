@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -16,6 +18,7 @@ from typing import Any
 from unittest.mock import patch
 from uuid import UUID
 
+import httpx
 import psycopg
 from fbf.core import (
     OpenStudy,
@@ -168,3 +171,54 @@ def write_cohorts(log: Path) -> str:
         f"with open({str(log)!r}, 'a') as file: "
         "file.write(f'{study.definition.config.name}:{cohorts.start}\\n')"
     )
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def server_environment(settings: Settings, port: int) -> dict[str, str]:
+    return os.environ | {
+        "FBF_API_DATABASE_URL": settings.database_url,
+        "FBF_API_DATA_DIR": str(settings.data_dir),
+        "FBF_API_MEMORY_LIMIT_MB": str(settings.memory_limit_bytes // 2**20),
+        "FBF_API_MAX_WORKERS": str(settings.max_workers),
+        "FBF_API_PORT": str(port),
+    }
+
+
+@contextmanager
+def server_process(
+    command: str, environment: dict[str, str], log: Path
+) -> Iterator[subprocess.Popen[bytes]]:
+    output = log.open("ab")
+    process: subprocess.Popen[bytes] = subprocess.Popen(
+        [sys.executable, "-c", "from fbf.api.main import main; main()", command],
+        env=environment,
+        stdout=output,
+        stderr=output,
+    )
+    try:
+        yield process
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=DEADLINE_SECONDS)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        output.close()
+
+
+def wait_for_health(base_url: str) -> None:
+    def healthy() -> bool:
+        try:
+            response = httpx.get(f"{base_url}/health", timeout=0.5)
+        except httpx.HTTPError:
+            return False
+        return response.status_code == 200
+
+    wait_until(healthy, "the server to answer /health")
