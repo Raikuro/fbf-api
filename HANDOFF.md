@@ -7,7 +7,7 @@ stopping. It holds one current state, not a log: Git keeps earlier ones.
   `StudyDefinition`.
 - **In progress:** nothing.
 - **Waiting for the owner:** nothing.
-- **Next step:** the order of work in `../fbf-core/docs/ROADMAP.md`. `fbf-cli` already uses this service; `fbf-ui` is next.
+- **Next step:** the order of work in `../fbf-core/docs/ROADMAP.md`. `fbf-cli` and `fbf-ui` already use this service.
 
 ## Known test failures
 
