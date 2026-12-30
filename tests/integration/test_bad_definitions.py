@@ -76,7 +76,7 @@ def test_an_odd_definition_is_refused(client: TestClient, text: str, status: int
 @pytest.mark.parametrize(
     ("key", "value"),
     [
-        pytest.param("withdrawal_frequency", "annual", id="annual-withdrawals"),
+        pytest.param("debt_ltv_limit", "0.5", id="ltv-without-debt"),
         pytest.param("allocation_policy_values", ["1.5"], id="more-equity-than-wealth"),
     ],
 )
