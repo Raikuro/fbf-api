@@ -13,6 +13,7 @@ results in PostgreSQL.
 
 ```bash
 python3 -m venv .venv
+.venv/bin/python ../fbf-core/tools/fetch_data.py  # the research data that the studies read
 .venv/bin/pip install -e ../fbf-core
 .venv/bin/pip install -e .
 ```

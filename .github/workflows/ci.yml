@@ -30,6 +30,9 @@ jobs:
           python -m venv .venv
           .venv/bin/pip install -e "../fbf-core[numba]" -e ".[dev]"
 
+      - name: Download the research data of Core
+        run: python fbf-core/tools/fetch_data.py
+
       - name: Quality gate
         working-directory: fbf-api
         run: tools/check.sh

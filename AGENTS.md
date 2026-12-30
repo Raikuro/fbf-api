@@ -44,7 +44,7 @@ tools/run-tests.sh -j 4 tests/integration  # tests only
 
 Both scripts test this checkout's `src/`, even though the shared `.venv` has an editable install of the
 primary checkout. The tests read the studies and the data of `fbf-core`, which must be next to this
-repository.
+repository. If the data is missing, run `../fbf-core/tools/fetch_data.py` with Python.
 
 ---
 
