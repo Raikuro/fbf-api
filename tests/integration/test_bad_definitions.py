@@ -11,7 +11,7 @@ from shutil import copytree
 from typing import Any
 from uuid import uuid4
 
-import httpx
+import httpx2
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -31,8 +31,8 @@ def client(settings: Settings) -> Iterator[TestClient]:
         yield client
 
 
-def _post(client: TestClient, path: str, text: str) -> httpx.Response:
-    response: httpx.Response = client.post(
+def _post(client: TestClient, path: str, text: str) -> httpx2.Response:
+    response: httpx2.Response = client.post(
         path, content=text.encode(), headers={"Content-Type": "application/json"}
     )
     return response

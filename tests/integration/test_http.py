@@ -10,7 +10,7 @@ from decimal import Decimal
 from statistics import median
 from uuid import UUID, uuid4
 
-import httpx
+import httpx2
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -38,8 +38,8 @@ def _text(study: OpenStudy) -> str:
     return text
 
 
-def _post_definition(client: TestClient, text: str, path: str = "/runs") -> httpx.Response:
-    response: httpx.Response = client.post(
+def _post_definition(client: TestClient, text: str, path: str = "/runs") -> httpx2.Response:
+    response: httpx2.Response = client.post(
         path,
         content=text.encode("utf-8"),
         headers={"Content-Type": "application/json"},
@@ -342,7 +342,7 @@ def test_outcomes_are_paged_and_filtered(
     assert [(item["configuration_index"], item["cohort_index"]) for item in one["outcomes"]] == [
         (7, 1)
     ]
-    bad_params: tuple[dict[str, object], ...] = (
+    bad_params: tuple[dict[str, int | str], ...] = (
         {"limit": 0},
         {"limit": 10_001},
         {"configuration_index": -1},

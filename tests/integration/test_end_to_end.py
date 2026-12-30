@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
-import httpx
+import httpx2
 
 from fbf.api.settings import Settings
 from tests.support import (
@@ -34,7 +34,7 @@ def test_end_to_end_with_real_processes(
         server_process("work", environment, tmp_path / "work.log") as work,
     ):
         wait_for_health(base_url)
-        with httpx.Client(base_url=base_url, timeout=10.0) as client:
+        with httpx2.Client(base_url=base_url, timeout=10.0) as client:
             response = client.post(
                 "/runs",
                 content=text.encode("utf-8"),
@@ -75,7 +75,7 @@ def test_end_to_end_with_real_processes(
         # Restart the server, and read the same run again.
         with server_process("serve", environment, tmp_path / "serve-2.log") as restarted:
             wait_for_health(base_url)
-            with httpx.Client(base_url=base_url, timeout=10.0) as client:
+            with httpx2.Client(base_url=base_url, timeout=10.0) as client:
                 state = client.get(f"/runs/{uuid}")
                 assert state.status_code == 200
                 assert state.json()["state"] == "completed"

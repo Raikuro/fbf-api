@@ -19,7 +19,7 @@ from typing import Any
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
-import httpx
+import httpx2
 import psycopg
 from fbf.core import (
     OpenStudy,
@@ -223,8 +223,8 @@ def server_process(
 def wait_for_health(base_url: str) -> None:
     def healthy() -> bool:
         try:
-            response = httpx.get(f"{base_url}/health", timeout=0.5)
-        except httpx.HTTPError:
+            response = httpx2.get(f"{base_url}/health", timeout=0.5)
+        except httpx2.HTTPError:
             return False
         return response.status_code == 200
 

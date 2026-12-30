@@ -8,7 +8,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-import httpx
+import httpx2
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -29,8 +29,8 @@ _BASE_URL = "http://127.0.0.1"
 _JSON = {"Content-Type": "application/json"}
 
 
-def _post(client: TestClient, path: str, text: str) -> httpx.Response:
-    response: httpx.Response = client.post(path, content=text.encode(), headers=_JSON)
+def _post(client: TestClient, path: str, text: str) -> httpx2.Response:
+    response: httpx2.Response = client.post(path, content=text.encode(), headers=_JSON)
     return response
 
 
@@ -86,7 +86,7 @@ def test_a_body_of_one_mebibyte_does_not_use_the_memory_of_the_computer(
             body = json.dumps(definition, separators=(",", ":"))
             assert 700_000 < len(body) < 2**20
             start = time.monotonic()
-            response = httpx.post(
+            response = httpx2.post(
                 f"{_BASE_URL}:{port}/runs", content=body, headers=_JSON, timeout=30
             )
             assert response.status_code == 422, response.text

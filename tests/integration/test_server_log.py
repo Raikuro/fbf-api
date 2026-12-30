@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
-import httpx
+import httpx2
 from psycopg.conninfo import conninfo_to_dict
 
 from fbf.api.settings import Settings
@@ -41,7 +41,7 @@ def test_an_unexpected_error_is_logged_once_without_the_password(
     log = tmp_path / "serve.log"
     with server_process("serve", environment, log):
         wait_for_health(f"http://127.0.0.1:{port}")
-        response = httpx.get(f"http://127.0.0.1:{port}/runs/{uuid4()}", timeout=10)
+        response = httpx2.get(f"http://127.0.0.1:{port}/runs/{uuid4()}", timeout=10)
         assert response.status_code == 500
         assert response.json()["error"]["code"] == "internal_error"
     # The process has ended, so its log is whole.
