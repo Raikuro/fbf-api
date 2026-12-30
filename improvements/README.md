@@ -8,6 +8,6 @@ approves it. Delete a card once it is `done` or `discarded`; Git keeps its text.
 
 | No. | Improvement | Status | Priority | Version |
 |---|---|---|---|---|
-| 006 | [Drawdowns and mean wealth of each configuration](006-figures-of-each-configuration.md) | proposed | medium | unassigned |
+| 006 | [Drawdowns and mean wealth of each configuration](006-figures-of-each-configuration.md) | approved | medium | unassigned |
 
 The next number is 007.

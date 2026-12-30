@@ -5,9 +5,9 @@ stopping. It holds one current state, not a log: Git keeps earlier ones.
 
 - **Done last:** CI also builds the package and checks the installed command.
 - **In progress:** nothing.
-- **Waiting for the owner:** approval of card [006](improvements/006-figures-of-each-configuration.md), which the comparators
-  of `fbf-ui` and `fbf-cli` need.
-- **Next step:** the order of work in `../fbf-core/docs/ROADMAP.md`.
+- **Waiting for the owner:** nothing.
+- **Next step:** card [006](improvements/006-figures-of-each-configuration.md), which the comparators of `fbf-ui` and
+  `fbf-cli` need. The order of work is in `../fbf-core/docs/ROADMAP.md`.
 
 ## Known test failures
 

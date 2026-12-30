@@ -1,6 +1,6 @@
 # 006 - Drawdowns and Mean Wealth of Each Configuration
 
-- **Status:** proposed
+- **Status:** approved
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-30
