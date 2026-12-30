@@ -3,11 +3,11 @@
 Where things stand now. The coordinator rewrites this file at the end of each block and always before
 stopping. It holds one current state, not a log: Git keeps earlier ones.
 
-- **Done last:** a study with a capital that is not above 0 is refused with 400 (card 005), because Core checks it in
-  `StudyDefinition`.
+- **Done last:** CI also builds the package and checks the installed command.
 - **In progress:** nothing.
-- **Waiting for the owner:** nothing.
-- **Next step:** the order of work in `../fbf-core/docs/ROADMAP.md`. `fbf-cli` and `fbf-ui` already use this service.
+- **Waiting for the owner:** approval of card [006](improvements/006-figures-of-each-configuration.md), which the comparators
+  of `fbf-ui` and `fbf-cli` need.
+- **Next step:** the order of work in `../fbf-core/docs/ROADMAP.md`.
 
 ## Known test failures
 

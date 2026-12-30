@@ -36,3 +36,31 @@ jobs:
       - name: Quality gate
         working-directory: fbf-api
         run: tools/check.sh
+
+  packaging:
+    needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install build tools
+        run: pip install build twine
+
+      - name: Build package
+        run: python -m build
+
+      - name: Check distribution metadata
+        run: twine check dist/*
+
+      - name: Install the built wheel in a fresh environment
+        run: |
+          python -m venv /tmp/smoke-test
+          /tmp/smoke-test/bin/pip install "fbf-core[numba] @ git+https://github.com/Raikuro/fbf-core@main"
+          /tmp/smoke-test/bin/pip install dist/*.whl
+
+      - name: Verify the entry point
+        run: /tmp/smoke-test/bin/fbf-api --help
