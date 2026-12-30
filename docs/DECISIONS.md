@@ -76,15 +76,15 @@ batches, and started without the compiled kernels (2026-12-29):
 
 | Study | Estimate and limit | `VmData`, which is limited | Peak resident, with files |
 |---|---:|---:|---:|
-| `ern_grid` | 228 | 182 | 250 |
-| `ern_part2` | 215 | 172 | 231 |
-| `ern_part3_replication` | 240 | 192 | 255 |
-| `ern_part19` | 330 | 257 | 331 |
-| `ern_part20` | 296 | 157 | 253 |
-| `ern_part42` | 233 | 166 | 247 |
-| `ern_part49` | 258 | 210 | 273 |
-| `ern_part52` | 333 | 243 | 343 |
-| `ern_success_grid_2016` | 217 | 167 | 236 |
+| `ern_grid` | 272 | 182 | 250 |
+| `ern_part2` | 259 | 172 | 231 |
+| `ern_part3_replication` | 285 | 192 | 255 |
+| `ern_part19` | 375 | 257 | 331 |
+| `ern_part20` | 341 | 157 | 253 |
+| `ern_part42` | 278 | 166 | 247 |
+| `ern_part49` | 303 | 210 | 273 |
+| `ern_part52` | 377 | 243 | 343 |
+| `ern_success_grid_2016` | 261 | 167 | 236 |
 
 With the default threads, `VmData` is about 550 MiB larger on a computer with 16 processors, because each
 thread reserves memory that it does not use. This is why a worker has one thread.
