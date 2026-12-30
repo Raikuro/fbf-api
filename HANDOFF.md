@@ -3,11 +3,11 @@
 Where things stand now. The coordinator rewrites this file at the end of each block and always before
 stopping. It holds one current state, not a log: Git keeps earlier ones.
 
-- **Done last:** CI also builds the package and checks the installed command.
+- **Done last:** `/runs/{uuid}/results` gives the mean final wealth and the drawdowns of each configuration.
 - **In progress:** nothing.
 - **Waiting for the owner:** nothing.
-- **Next step:** card [006](improvements/006-figures-of-each-configuration.md), which the comparators of `fbf-ui` and
-  `fbf-cli` need. The order of work is in `../fbf-core/docs/ROADMAP.md`.
+- **Next step:** nothing here. The clients use the new figures: card 010 of `fbf-ui` and card 010 of `fbf-cli`. The
+  order of work is in `../fbf-core/docs/ROADMAP.md`.
 
 ## Known test failures
 

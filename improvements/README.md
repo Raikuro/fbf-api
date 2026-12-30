@@ -6,8 +6,6 @@ from `TEMPLATES.md` in the `superagente-web` repository.
 Statuses: `proposed`, `approved`, `in progress`, `done`, `discarded`. Anyone may propose a card; the owner
 approves it. Delete a card once it is `done` or `discarded`; Git keeps its text. Numbers are not reused.
 
-| No. | Improvement | Status | Priority | Version |
-|---|---|---|---|---|
-| 006 | [Drawdowns and mean wealth of each configuration](006-figures-of-each-configuration.md) | approved | medium | unassigned |
+No card is open.
 
 The next number is 007.
