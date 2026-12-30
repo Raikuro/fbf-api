@@ -6,8 +6,7 @@ stopping. It holds one current state, not a log: Git keeps earlier ones.
 - **Done last:** `/runs/{uuid}/results` gives the mean final wealth and the drawdowns of each configuration.
 - **In progress:** nothing.
 - **Waiting for the owner:** nothing.
-- **Next step:** nothing here. The clients use the new figures: card 010 of `fbf-ui` and card 010 of `fbf-cli`. The
-  order of work is in `../fbf-core/docs/ROADMAP.md`.
+- **Next step:** nothing here. The order of work is in `../fbf-core/docs/ROADMAP.md`.
 
 ## Known test failures
 
