@@ -171,8 +171,8 @@ def test_the_summary_is_exact_and_says_when_it_is_not_complete(
 ) -> None:
     study = small_study(last=date(1929, 3, 1))  # an even number of cohorts
     run = create_run(connection, study, settings, cohorts_per_batch=2)
-    empty = summarize_results(connection, run.uuid)
-    assert (empty.complete, empty.cohorts, empty.configurations) == (False, 4, ())
+    summary = summarize_results(connection, run.uuid)
+    assert (summary.complete, summary.cohorts, summary.configurations) == (False, 4, ())
 
     for saved_batches in (1, 2):
         batch = claim_batch(connection, run.uuid, uuid4())
