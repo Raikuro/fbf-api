@@ -73,22 +73,23 @@ def test_an_odd_definition_is_refused(client: TestClient, text: str, status: int
         assert response.json()["error"]["code"] in {"invalid_definition", "definition_cannot_run"}
 
 
-@pytest.mark.parametrize(
-    ("key", "value"),
-    [
-        pytest.param("debt_ltv_limit", "0.5", id="ltv-without-debt"),
-        pytest.param("allocation_policy_values", ["1.5"], id="more-equity-than-wealth"),
-    ],
-)
-def test_a_study_without_an_executor_is_refused_before_it_is_stored(
-    client: TestClient, key: str, value: Any
-) -> None:
+def test_a_study_without_an_executor_is_refused_before_it_is_stored(client: TestClient) -> None:
     for path in ("/estimates", "/runs"):
-        response = _post(client, path, _changed(key, value))
+        response = _post(client, path, _changed("debt_ltv_limit", "0.5"))
         assert response.status_code == 422, response.text
         error = response.json()["error"]
         assert error["code"] == "definition_cannot_run"
         assert "does not support this study yet" in error["message"]
+    assert client.get("/runs").json()["runs"] == []
+
+
+def test_more_equity_than_wealth_needs_a_loan(client: TestClient) -> None:
+    for path in ("/estimates", "/runs"):
+        response = _post(client, path, _changed("allocation_policy_values", ["1.5"]))
+        assert response.status_code == 400, response.text
+        error = response.json()["error"]
+        assert error["code"] == "invalid_definition"
+        assert "declare it under loans" in error["message"]
     assert client.get("/runs").json()["runs"] == []
 
 
