@@ -97,7 +97,10 @@ class ConfigurationSummary:
     successes: int
     lowest_final_wealth: Money
     median_final_wealth: Money
+    mean_final_wealth: Money
     highest_final_wealth: Money
+    worst_drawdown: float | None
+    mean_max_drawdown: float | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -385,12 +388,16 @@ def summarize_results(connection: psycopg.Connection, uuid: UUID) -> RunSummary:
     currency = Currency(currency_code)
     # percentile_cont would convert to double precision. With an even number of simulations, the
     # median is the mean of the two central ones; multiplying by 0.5 is exact, and dividing is not.
+    # The means are divided here, to the 28 digits of the comparator of Core, because PostgreSQL
+    # chooses another number of them. Text keeps every digit of a drawdown, and a direct cast to
+    # numeric only 15.
     rows = connection.execute(
         """
         SELECT configuration_index, count(*), count(*) FILTER (WHERE success), min(final_wealth),
             0.5 * (percentile_disc(0.5) WITHIN GROUP (ORDER BY final_wealth)
                 + percentile_disc(0.5) WITHIN GROUP (ORDER BY final_wealth DESC)),
-            max(final_wealth)
+            sum(final_wealth), max(final_wealth), max(max_drawdown),
+            sum(max_drawdown::text::numeric), count(max_drawdown)
         FROM outcomes WHERE run_id = %s
         GROUP BY configuration_index ORDER BY configuration_index
         """,
@@ -406,9 +413,27 @@ def summarize_results(connection: psycopg.Connection, uuid: UUID) -> RunSummary:
                 successes=successes,
                 lowest_final_wealth=Money(lowest, currency),
                 median_final_wealth=Money(median, currency),
+                mean_final_wealth=Money(sum_wealth / Decimal(simulations), currency),
                 highest_final_wealth=Money(highest, currency),
+                worst_drawdown=worst_drawdown,
+                mean_max_drawdown=(
+                    None
+                    if drawdown_count == 0
+                    else float(sum_drawdown / Decimal(drawdown_count))
+                ),
             )
-            for index, simulations, successes, lowest, median, highest in rows
+            for (
+                index,
+                simulations,
+                successes,
+                lowest,
+                median,
+                sum_wealth,
+                highest,
+                worst_drawdown,
+                sum_drawdown,
+                drawdown_count,
+            ) in rows
         ),
     )
 

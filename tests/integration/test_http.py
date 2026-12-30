@@ -262,6 +262,9 @@ def test_results_and_outcomes_of_an_unfinished_run_and_exact_decimals(
     assert len(empty["configurations"]) == len(study.param_configs)
     assert all(item["simulations"] == 0 for item in empty["configurations"])
     assert all(item["lowest_final_wealth"] is None for item in empty["configurations"])
+    assert all(item["mean_final_wealth"] is None for item in empty["configurations"])
+    assert all(item["worst_drawdown"] is None for item in empty["configurations"])
+    assert all(item["mean_max_drawdown"] is None for item in empty["configurations"])
     assert all(item["currency"] == "EUR" for item in empty["configurations"])
     assert client.get(f"/runs/{uuid}/outcomes").json() == {
         "complete": False,
@@ -281,23 +284,37 @@ def test_results_and_outcomes_of_an_unfinished_run_and_exact_decimals(
     assert len(body["configurations"]) == len(study.param_configs)
     expected = expected_outcomes(study)
     by_configuration: dict[int, list[Decimal]] = {}
-    for outcome in expected:
-        by_configuration.setdefault(outcome.configuration_index, []).append(
-            outcome.final_wealth.amount
+    drawdowns: dict[int, list[float]] = {}
+    outcomes = client.get(f"/runs/{uuid}/outcomes").json()
+    assert outcomes["complete"] is True
+    assert outcomes["next"] is None
+    assert len(outcomes["outcomes"]) == len(expected)
+    for outcome in outcomes["outcomes"]:
+        by_configuration.setdefault(outcome["configuration_index"], []).append(
+            Decimal(outcome["final_wealth"])
         )
+        if outcome["max_drawdown"] is not None:
+            drawdowns.setdefault(outcome["configuration_index"], []).append(
+                outcome["max_drawdown"]
+            )
+
     for index, item in enumerate(body["configurations"]):
         assert item["configuration_index"] == index
         assert item["simulations"] == len(study.cohorts)
         wealth = by_configuration[index]
         assert Decimal(item["lowest_final_wealth"]) == min(wealth)
         assert Decimal(item["median_final_wealth"]) == median(wealth)
+        assert Decimal(item["mean_final_wealth"]) == sum(wealth) / len(wealth)
         assert Decimal(item["highest_final_wealth"]) == max(wealth)
+        values = drawdowns.get(index, [])
+        assert item["worst_drawdown"] == (max(values) if values else None)
+        assert item["mean_max_drawdown"] == (
+            None
+            if not values
+            else float(sum(Decimal(str(d)) for d in values) / len(values))
+        )
         assert item["parameters"]
 
-    outcomes = client.get(f"/runs/{uuid}/outcomes").json()
-    assert outcomes["complete"] is True
-    assert outcomes["next"] is None
-    assert len(outcomes["outcomes"]) == len(expected)
     for item, outcome in zip(outcomes["outcomes"], expected, strict=True):
         assert item["configuration_index"] == outcome.configuration_index
         assert item["cohort_index"] == outcome.cohort_index

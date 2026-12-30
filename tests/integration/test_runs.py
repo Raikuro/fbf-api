@@ -184,20 +184,36 @@ def test_the_summary_is_exact_and_says_when_it_is_not_complete(
 
     outcomes = expected_outcomes(study)
     assert [item.configuration_index for item in summary.configurations] == list(range(450))
+    drawdowns_seen = False
     for item in summary.configurations:
         wealth = [
             outcome.final_wealth.amount
             for outcome in outcomes
             if outcome.configuration_index == item.configuration_index
         ]
+        drawdowns = [
+            outcome.max_drawdown
+            for outcome in outcomes
+            if outcome.configuration_index == item.configuration_index
+            and outcome.max_drawdown is not None
+        ]
         assert item.lowest_final_wealth.amount == min(wealth)
         assert item.median_final_wealth.amount == median(wealth)
+        assert item.mean_final_wealth.amount == sum(wealth) / len(wealth)
         assert item.highest_final_wealth.amount == max(wealth)
+        assert item.worst_drawdown == (max(drawdowns) if drawdowns else None)
+        assert item.mean_max_drawdown == (
+            None
+            if not drawdowns
+            else float(sum(Decimal(str(d)) for d in drawdowns) / len(drawdowns))
+        )
+        drawdowns_seen |= any(d > 0 for d in drawdowns)
         assert item.successes == sum(
             outcome.success
             for outcome in outcomes
             if outcome.configuration_index == item.configuration_index
         )
+    assert drawdowns_seen
 
 
 def test_the_median_keeps_every_decimal(connection: psycopg.Connection, settings: Settings) -> None:
@@ -219,6 +235,69 @@ def test_the_median_keeps_every_decimal(connection: psycopg.Connection, settings
         "6172839450617283945.0617283945000000000005"
     )
     assert summary.highest_final_wealth.amount == amounts[0]
+
+
+def test_the_mean_keeps_28_digits_for_a_non_terminating_division(
+    connection: psycopg.Connection, settings: Settings
+) -> None:
+    study = small_study(last=date(1929, 2, 1))
+    run = create_run(connection, study, settings, cohorts_per_batch=3)
+    batch = claim_batch(connection, run.uuid, uuid4())
+    assert batch is not None
+    save_batch(connection, batch, run_cohort_batch(study, batch.cohorts))
+    for cohort in range(3):
+        connection.execute(
+            "UPDATE outcomes SET final_wealth = %s"
+            " WHERE cohort_index = %s AND configuration_index = 0",
+            [Decimal(1 if cohort == 0 else 0), cohort],
+        )
+
+    summary = summarize_results(connection, run.uuid).configurations[0]
+    assert summary.mean_final_wealth.amount == Decimal(1) / Decimal(3)
+
+
+def test_missing_drawdowns_are_left_out_of_the_mean(
+    connection: psycopg.Connection, settings: Settings
+) -> None:
+    study = small_study(last=date(1929, 2, 1))
+    before = expected_outcomes(study)
+    run = create_run(connection, study, settings, cohorts_per_batch=3)
+    batch = claim_batch(connection, run.uuid, uuid4())
+    assert batch is not None
+    save_batch(connection, batch, run_cohort_batch(study, batch.cohorts))
+    connection.execute(
+        "UPDATE outcomes SET max_drawdown = NULL"
+        " WHERE configuration_index = 1"
+    )
+    connection.execute(
+        "UPDATE outcomes SET final_wealth = 1000"
+        " WHERE configuration_index = 1"
+    )
+    for cohort, drawdown in enumerate((None, 0.1, 0.2)):
+        connection.execute(
+            "UPDATE outcomes SET max_drawdown = %s"
+            " WHERE cohort_index = %s AND configuration_index = 0",
+            [drawdown, cohort],
+        )
+
+    configurations = summarize_results(connection, run.uuid).configurations
+    first = configurations[0]
+    assert (first.worst_drawdown, first.mean_max_drawdown) == (0.2, 0.15)
+    second = configurations[1]
+    assert (second.worst_drawdown, second.mean_max_drawdown) == (None, None)
+    assert second.mean_final_wealth.amount == Decimal(1000)
+    third = configurations[2]
+    third_drawdowns = [
+        outcome.max_drawdown
+        for outcome in before
+        if outcome.configuration_index == 2 and outcome.max_drawdown is not None
+    ]
+    assert third.worst_drawdown == (max(third_drawdowns) if third_drawdowns else None)
+    assert third.mean_max_drawdown == (
+        None
+        if not third_drawdowns
+        else float(sum(Decimal(str(d)) for d in third_drawdowns) / len(third_drawdowns))
+    )
 
 
 def test_outcomes_are_listed_in_pages(connection: psycopg.Connection, settings: Settings) -> None:

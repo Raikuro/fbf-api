@@ -85,7 +85,10 @@ class ConfigurationAnswer(TypedDict):
     successes: int
     lowest_final_wealth: str | None
     median_final_wealth: str | None
+    mean_final_wealth: str | None
     highest_final_wealth: str | None
+    worst_drawdown: float | None
+    mean_max_drawdown: float | None
     currency: str
 
 
@@ -201,9 +204,14 @@ def results_answer(
                 "successes": 0 if item is None else item.successes,
                 "lowest_final_wealth": None if item is None else _money(item.lowest_final_wealth),
                 "median_final_wealth": None if item is None else _money(item.median_final_wealth),
+                "mean_final_wealth": (
+                    None if item is None else _money(item.mean_final_wealth)
+                ),
                 "highest_final_wealth": (
                     None if item is None else _money(item.highest_final_wealth)
                 ),
+                "worst_drawdown": None if item is None else item.worst_drawdown,
+                "mean_max_drawdown": None if item is None else item.mean_max_drawdown,
                 "currency": currency.value,
             }
         )

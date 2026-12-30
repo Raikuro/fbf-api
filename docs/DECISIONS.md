@@ -47,6 +47,12 @@ on 2026-12-29).
 A row holds the internal number of its run, and the indexes of its configuration and its cohort, which are
 the only key. The run holds what is equal in all its rows, such as the currency.
 
+The database calculates the figures of each configuration from those rows when somebody asks. The means are
+exact sums divided once, to 28 digits, so they equal those that a client calculates from the simulations. For the
+6,573,420 simulations of the largest study that takes 5.9 seconds, 1.5 of them for the mean wealth and the
+drawdowns (measured on 2026-12-30). Adding the drawdowns as floating point would save 1.2, but their
+last digits would depend on the order of the rows.
+
 **Consequence:** After a change of data or of Core, the trajectories of an old run may be refused. Run the
 study again.
 
