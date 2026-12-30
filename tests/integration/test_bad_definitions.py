@@ -73,6 +73,25 @@ def test_an_odd_definition_is_refused(client: TestClient, text: str, status: int
         assert response.json()["error"]["code"] in {"invalid_definition", "definition_cannot_run"}
 
 
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        pytest.param("withdrawal_frequency", "annual", id="annual-withdrawals"),
+        pytest.param("allocation_policy_values", ["1.5"], id="more-equity-than-wealth"),
+    ],
+)
+def test_a_study_without_an_executor_is_refused_before_it_is_stored(
+    client: TestClient, key: str, value: Any
+) -> None:
+    for path in ("/estimates", "/runs"):
+        response = _post(client, path, _changed(key, value))
+        assert response.status_code == 422, response.text
+        error = response.json()["error"]
+        assert error["code"] == "definition_cannot_run"
+        assert "does not support this study yet" in error["message"]
+    assert client.get("/runs").json()["runs"] == []
+
+
 @pytest.mark.parametrize("amount", ["0", "-5"])
 def test_a_capital_that_is_not_above_0_is_refused(client: TestClient, amount: str) -> None:
     payload = json.loads(small_study(last=date(1928, 12, 1)).definition.to_text())
