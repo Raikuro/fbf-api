@@ -48,7 +48,7 @@ from fbf.api.answers import (
     run_answer,
     trajectories_answer,
 )
-from fbf.api.database import SchemaError, create_pool, prepare_schema, redact
+from fbf.api.database import SchemaError, create_pool, prepare_schema, redact, snapshot
 from fbf.api.middleware import LocalOnlyMiddleware
 from fbf.api.runs import (
     RunIncomplete,
@@ -58,6 +58,7 @@ from fbf.api.runs import (
     RunStudyChanged,
     cancel_run,
     create_run,
+    delete_run,
     find_highest_rates,
     get_cohorts,
     get_configurations,
@@ -68,6 +69,7 @@ from fbf.api.runs import (
     list_runs,
     pause_run,
     resume_run,
+    store_summary,
     summarize_results,
 )
 from fbf.api.settings import Settings
@@ -364,6 +366,12 @@ def create_app(settings: Settings) -> FastAPI:
         with _database(request) as connection:
             return run_answer(cancel_run(connection, uuid), settings.max_workers)
 
+    @app.delete("/runs/{uuid}", status_code=204)
+    def delete_run_route(request: Request, uuid: UUID) -> None:
+        """Delete a completed, failed, or cancelled run and its results. It cannot be undone."""
+        with _database(request) as connection:
+            delete_run(connection, uuid)
+
     @app.get(
         "/runs/{uuid}/definition",
         response_class=Response,
@@ -377,9 +385,11 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/runs/{uuid}/results")
     def get_results_route(request: Request, uuid: UUID) -> ResultsAnswer:
         with _database(request) as connection:
-            summary = summarize_results(connection, uuid)
-            configurations = get_configurations(connection, uuid)
-            currency = get_currency(connection, uuid)
+            store_summary(connection, uuid)
+            with snapshot(connection):
+                summary = summarize_results(connection, uuid)
+                configurations = get_configurations(connection, uuid)
+                currency = get_currency(connection, uuid)
         return results_answer(summary, configurations, currency)
 
     @app.get("/runs/{uuid}/highest-rates")
@@ -395,7 +405,9 @@ def create_app(settings: Settings) -> FastAPI:
         the lowest does. `next_rate` is the lowest that does not, and is null if all do.
         """
         with _database(request) as connection:
-            rates = find_highest_rates(connection, uuid, target)
+            store_summary(connection, uuid)
+            with snapshot(connection):
+                rates = find_highest_rates(connection, uuid, target)
         return highest_rates_answer(target, rates)
 
     @app.get("/runs/{uuid}/outcomes")
@@ -413,7 +425,7 @@ def create_app(settings: Settings) -> FastAPI:
         only if its first page said `complete: true`.
         """
         parsed_after = _parse_after(after)
-        with _database(request) as connection:
+        with _database(request) as connection, snapshot(connection):
             complete = get_run(connection, uuid).state == "completed"
             cohorts = get_cohorts(connection, uuid)
             outcomes = list_outcomes(

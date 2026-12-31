@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib.resources import files
 from typing import Any
 from urllib.parse import quote
@@ -13,14 +15,14 @@ from psycopg_pool import ConnectionPool
 
 from fbf.api.settings import Settings
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # Keys of the advisory locks of this service. They are arbitrary, but must not change.
 _SCHEMA_LOCK = 4_602_001
 _SUPERVISOR_LOCK = 4_602_002
 
-# For the pool of the server. The slowest query is the results of a run: 0.19 s for 313,020
-# simulations, so about 4 s for 6.5 million.
+# For the pool of the server. The slowest query is the first summary of a run: about 6 s for
+# 6.5 million simulations. Deleting a run has no limit.
 _STATEMENT_TIMEOUT = "60s"
 # Short, so that the server answers again soon after PostgreSQL returns.
 _RECONNECT_TIMEOUT_SECONDS = 2.0
@@ -139,6 +141,14 @@ def prepare_schema(connection: psycopg.Connection) -> None:
                 f"this fbf-api needs version {SCHEMA_VERSION}. There are no migrations: use "
                 "another database and run the studies again"
             )
+
+
+@contextmanager
+def snapshot(connection: psycopg.Connection) -> Iterator[None]:
+    """Make several queries see one state, so a run deleted in between does not look empty."""
+    with connection.transaction():
+        connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        yield
 
 
 def take_supervisor_lock(connection: psycopg.Connection) -> bool:

@@ -9,6 +9,7 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Iterable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryFile
@@ -23,9 +24,11 @@ from fbf.api.queue import (
     ActiveRun,
     fail_run,
     list_active_runs,
+    list_completed_runs,
     return_dead_worker_batch,
     return_running_batches,
 )
+from fbf.api.runs import RunNotFound
 from fbf.api.settings import Settings
 
 _POLL_SECONDS = 0.5
@@ -140,7 +143,7 @@ def _supervise_once(
     active = list_active_runs(connection)
     for run in failed_starts.keys() - {run.uuid for run in active}:
         del failed_starts[run]
-    _stop_workers_of_ended_runs(workers, active)
+    _stop_workers_of_ended_runs(connection, workers, active)
     _start_workers(connection, settings, workers, active)
 
 
@@ -156,7 +159,10 @@ def _collect_ended(
             reason = _describe_end(status, worker)
         if worker.stopping:
             continue
-        had_batch = return_dead_worker_batch(connection, worker.run, worker_id, reason)
+        try:
+            had_batch = return_dead_worker_batch(connection, worker.run, worker_id, reason)
+        except RunNotFound:  # it was cancelled and deleted before this round
+            continue
         if status == 0 or had_batch:
             del failed_starts[worker.run]
         else:
@@ -165,11 +171,12 @@ def _collect_ended(
             _log.warning("a worker of run %s %s", worker.run, reason)
         if failed_starts[worker.run] == MAX_DEATHS:
             del failed_starts[worker.run]
-            fail_run(
-                connection,
-                worker.run,
-                f"{MAX_DEATHS} workers died before they took a batch. The last one {reason}",
-            )
+            with suppress(RunNotFound):
+                fail_run(
+                    connection,
+                    worker.run,
+                    f"{MAX_DEATHS} workers died before they took a batch. The last one {reason}",
+                )
 
 
 def _describe_end(status: int, worker: _Worker) -> str:
@@ -194,11 +201,14 @@ def _describe_end(status: int, worker: _Worker) -> str:
 
 
 def _stop_workers_of_ended_runs(
-    workers: dict[UUID, _Worker], active: Iterable[ActiveRun]
+    connection: psycopg.Connection, workers: dict[UUID, _Worker], active: Iterable[ActiveRun]
 ) -> None:
-    runs = {run.uuid for run in active}
+    ended = {worker.run for worker in workers.values()} - {run.uuid for run in active}
+    if ended:
+        # The workers of a completed run end alone, and the last one is saving its summary.
+        ended -= list_completed_runs(connection, ended)
     for worker in workers.values():
-        if worker.run not in runs and not worker.stopping:
+        if worker.run in ended and not worker.stopping:
             worker.stopping = True
             worker.process.kill()
 
@@ -218,14 +228,15 @@ def _start_workers(
         if run.paused:
             continue
         if run.worker_bytes > settings.memory_limit_bytes:
-            fail_run(
-                connection,
-                run.uuid,
-                f"a worker of this run needs {run.worker_bytes / 2**20:.0f} MiB, but the memory "
-                f"limit is now {settings.memory_limit_bytes // 2**20} MiB. Increase "
-                "memory_limit_mb in the configuration file, restart the supervisor, and resume the "
-                "run, or run the study again",
-            )
+            with suppress(RunNotFound):
+                fail_run(
+                    connection,
+                    run.uuid,
+                    f"a worker of this run needs {run.worker_bytes / 2**20:.0f} MiB, but the "
+                    f"memory limit is now {settings.memory_limit_bytes // 2**20} MiB. Increase "
+                    "memory_limit_mb in the configuration file, restart the supervisor, and resume "
+                    "the run, or run the study again",
+                )
             continue
         alive = sum(worker.run == run.uuid for worker in workers.values())
         while alive < min(run.workers, run.unfinished_batches):

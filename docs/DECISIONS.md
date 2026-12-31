@@ -47,11 +47,22 @@ on 2026-12-29).
 A row holds the internal number of its run, and the indexes of its configuration and its cohort, which are
 the only key. The run holds what is equal in all its rows, such as the currency.
 
-The database calculates the figures of each configuration from those rows when somebody asks. The means are
-exact sums divided once, to 28 digits, so they equal those that a client calculates from the simulations. For the
-6,573,420 simulations of the largest study that takes 5.9 seconds, 1.5 of them for the mean wealth and the
-drawdowns (measured on 2026-12-30). Adding the drawdowns as floating point would save 1.2, but their
-last digits would depend on the order of the rows.
+The database calculates the figures of each configuration from those rows, and saves them when the run is
+completed. The means are exact sums divided once, to 28 digits, so they equal those that a client calculates from
+the simulations. For the 6,573,420 simulations of the largest study, calculating them takes 6 seconds, and reading
+them 0.04. They need 600 kB, next to 759 MB in all (measured on 2026-12-31, with the database on disk). Adding the
+drawdowns as floating point would save 1.2 seconds, but their last digits would depend on the order of the rows.
+
+The last worker saves them just after it completes the run, in another transaction. In the same one, it would keep
+the run locked for those seconds, which stops the supervisor and a cancellation, and an error would lose a
+finished batch. If that worker dies, the first reader saves them. A run that is not completed is always calculated.
+
+A run that has ended can be deleted, which takes 3 seconds for the largest one. PostgreSQL uses the space again for
+other runs, but does not return it to the disk. The study stays, because another run may share it.
+
+**Alternatives rejected** (measured on 2026-12-31 with 400,000 simulations): binary `COPY` saves less than 0.5 %
+of the time of a run. `double precision` for the wealth saves 7 % of the space, and the sums would not be exact.
+Without the primary key, a batch could be saved twice.
 
 **Consequence:** After a change of data or of Core, the trajectories of an old run may be refused. Run the
 study again.

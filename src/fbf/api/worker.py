@@ -20,7 +20,7 @@ from fbf.core import OpenStudy, run_cohort_batch
 
 from fbf.api.database import connect
 from fbf.api.queue import BatchLost, claim_batch, fail_batch, save_batch
-from fbf.api.runs import get_run, open_run_study
+from fbf.api.runs import RunNotFound, get_run, open_run_study, store_summary
 
 _PR_SET_PDEATHSIG = 1
 
@@ -54,18 +54,25 @@ def _describe(error: Exception, worker_bytes: int) -> str:
 
 def work(connection: psycopg.Connection, data_dir: Path, run: UUID, worker: UUID) -> None:
     """Run batches until none is queued, the run stops, or this worker loses its batch."""
+    try:
+        _work(connection, data_dir, run, worker)
+    except RunNotFound:
+        return  # it was cancelled and deleted
+
+
+def _work(connection: psycopg.Connection, data_dir: Path, run: UUID, worker: UUID) -> None:
     worker_bytes = get_run(connection, run).estimate.batch_bytes
     # Private memory only. The files of the libraries are shared by all the workers (D003).
     resource.setrlimit(resource.RLIMIT_DATA, (worker_bytes, worker_bytes))
     study: OpenStudy | None = None
     while (batch := claim_batch(connection, run, worker)) is not None:
-        failure = None
+        failure, completed = None, False
         try:
             # After a claim, so a study that kills its worker counts as a death of the batch.
             if study is None:
                 study = open_run_study(connection, run, data_dir)
-            save_batch(connection, batch, run_cohort_batch(study, batch.cohorts))
-        except BatchLost:
+            completed = save_batch(connection, batch, run_cohort_batch(study, batch.cohorts))
+        except (BatchLost, RunNotFound):
             return
         except psycopg.OperationalError:
             raise
@@ -75,6 +82,9 @@ def work(connection: psycopg.Connection, data_dir: Path, run: UUID, worker: UUID
         if failure is not None:
             fail_batch(connection, batch, failure)
             return
+        # Out of the try too: a run that is complete cannot fail.
+        if completed:
+            store_summary(connection, run)
 
 
 def main(arguments: list[str]) -> None:

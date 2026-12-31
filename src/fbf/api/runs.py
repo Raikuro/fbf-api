@@ -1,4 +1,4 @@
-"""Runs: create, read, list, pause, cancel, resume, and their results.
+"""Runs: create, read, list, pause, cancel, resume, delete, and their results.
 
 The functions work on any psycopg connection, and each change is one transaction. It locks the run
 before its batches, as those of ``queue`` do, so two of them never wait for each other.
@@ -7,6 +7,7 @@ before its batches, as those of ``queue`` do, so two of them never wait for each
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -28,6 +29,7 @@ from fbf.core import (
     split_cohorts,
 )
 from fbf.core.domain import Currency, Money
+from psycopg import errors
 from psycopg.rows import namedtuple_row
 from psycopg.types.json import Json
 
@@ -339,6 +341,22 @@ def resume_run(connection: psycopg.Connection, uuid: UUID) -> Run:
         return get_run(connection, uuid)
 
 
+def delete_run(connection: psycopg.Connection, uuid: UUID) -> None:
+    """Delete a run that has ended, with everything that was saved for it.
+
+    Its study stays: another run may share it, or be about to, and it is only a short text.
+    """
+    with connection.transaction():
+        # Millions of outcomes on a slow disk may need more than the limit of the server.
+        connection.execute("SET LOCAL statement_timeout = 0")
+        run_id, state = lock_run(connection, uuid)
+        if state not in ("completed", "failed", "cancelled"):
+            raise RunStateError(uuid, state, "deleted")
+        for table in ("outcomes", "summaries", "batches"):
+            connection.execute(f"DELETE FROM {table} WHERE run_id = %s", [run_id])
+        connection.execute("DELETE FROM runs WHERE id = %s", [run_id])
+
+
 def get_configurations(
     connection: psycopg.Connection, uuid: UUID
 ) -> tuple[Mapping[str, ParameterValue], ...]:
@@ -373,6 +391,42 @@ def _run_column(
     return row[0]
 
 
+# percentile_cont would convert to double precision. With an even number of simulations, the median
+# is the mean of the two central ones; multiplying by 0.5 is exact, and dividing is not. Text keeps
+# every digit of a drawdown, and a direct cast to numeric only 15.
+_SUMMARIZE = """
+    SELECT run_id, configuration_index, count(*), count(*) FILTER (WHERE success),
+        min(final_wealth),
+        0.5 * (percentile_disc(0.5) WITHIN GROUP (ORDER BY final_wealth)
+            + percentile_disc(0.5) WITHIN GROUP (ORDER BY final_wealth DESC)),
+        sum(final_wealth), max(final_wealth), max(max_drawdown),
+        sum(max_drawdown::text::numeric), count(max_drawdown)
+    FROM outcomes WHERE run_id = %s
+    GROUP BY run_id, configuration_index
+"""
+
+
+def store_summary(connection: psycopg.Connection, uuid: UUID) -> None:
+    """Save the summary of a run, if it is completed and has none.
+
+    The last worker does it when it completes the run, without holding the lock of the run, because
+    the largest study takes seconds. If that worker died, the first reader does it. Two at once
+    calculate the same figures, and the second is ignored.
+    """
+    # A run deleted meanwhile needs no summary.
+    with suppress(errors.ForeignKeyViolation):
+        connection.execute(
+            "INSERT INTO summaries "
+            + _SUMMARIZE.replace(
+                "WHERE run_id = %s",
+                "WHERE run_id = (SELECT id FROM runs WHERE uuid = %s AND state = 'completed'"
+                " AND NOT EXISTS (SELECT FROM summaries WHERE run_id = runs.id))",
+            )
+            + " ON CONFLICT DO NOTHING",
+            [uuid],
+        )
+
+
 def summarize_results(connection: psycopg.Connection, uuid: UUID) -> RunSummary:
     """Return the saved results of each configuration, and whether the run is complete."""
     # The state is read before the outcomes. In the other order, a run that ends in between would
@@ -386,23 +440,15 @@ def summarize_results(connection: psycopg.Connection, uuid: UUID) -> RunSummary:
         raise RunNotFound(uuid)
     run_id, complete, cohorts, currency_code = row
     currency = Currency(currency_code)
-    # percentile_cont would convert to double precision. With an even number of simulations, the
-    # median is the mean of the two central ones; multiplying by 0.5 is exact, and dividing is not.
-    # The means are divided here, to the 28 digits of the comparator of Core, because PostgreSQL
-    # chooses another number of them. Text keeps every digit of a drawdown, and a direct cast to
-    # numeric only 15.
     rows = connection.execute(
-        """
-        SELECT configuration_index, count(*), count(*) FILTER (WHERE success), min(final_wealth),
-            0.5 * (percentile_disc(0.5) WITHIN GROUP (ORDER BY final_wealth)
-                + percentile_disc(0.5) WITHIN GROUP (ORDER BY final_wealth DESC)),
-            sum(final_wealth), max(final_wealth), max(max_drawdown),
-            sum(max_drawdown::text::numeric), count(max_drawdown)
-        FROM outcomes WHERE run_id = %s
-        GROUP BY configuration_index ORDER BY configuration_index
-        """,
-        [run_id],
-    )
+        "SELECT * FROM summaries WHERE run_id = %s ORDER BY configuration_index", [run_id]
+    ).fetchall()
+    if not rows:
+        rows = connection.execute(
+            _SUMMARIZE + " ORDER BY configuration_index", [run_id]
+        ).fetchall()
+    # The means are divided here, to the 28 digits of the comparator of Core, because PostgreSQL
+    # chooses another number of them.
     return RunSummary(
         complete=complete,
         cohorts=cohorts,
@@ -423,6 +469,7 @@ def summarize_results(connection: psycopg.Connection, uuid: UUID) -> RunSummary:
                 ),
             )
             for (
+                _,
                 index,
                 simulations,
                 successes,
@@ -448,12 +495,8 @@ def find_highest_rates(
     configurations = get_configurations(connection, uuid)
     cohorts = len(get_cohorts(connection, uuid))
     successes = [0] * len(configurations)
-    for index, count in connection.execute(
-        "SELECT configuration_index, count(*) FROM outcomes"
-        " WHERE run_id = %s AND success GROUP BY configuration_index",
-        [_run_id(connection, uuid)],
-    ):
-        successes[index] = count
+    for item in summarize_results(connection, uuid).configurations:
+        successes[item.configuration_index] = item.successes
     return tuple(
         RunHighestRate(
             parameters={name: _parameter(value) for name, value in found.parameters.items()},

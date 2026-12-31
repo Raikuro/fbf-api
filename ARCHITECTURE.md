@@ -43,7 +43,7 @@ need. They are listed in [`README.md`](README.md#settings).
 |---|---|
 | `settings.py` | Settings, read from `fbf-api.toml`, and the database URL, from the environment |
 | `schema.sql`, `database.py` | Tables, the connection that creates or checks them, and the pool of the server |
-| `runs.py` | Runs: create, read, list, pause, cancel, resume, and their results |
+| `runs.py` | Runs: create, read, list, pause, cancel, resume, delete, and their results |
 | `queue.py` | Batches: claim, save, fail, and return to the queue |
 | `worker.py` | One worker process |
 | `supervisor.py` | Which workers to start and stop |
@@ -61,6 +61,7 @@ need. They are listed in [`README.md`](README.md#settings).
 | `runs` | Run: UUID, state, data hash, Core version, plan of batches and workers, cohort dates, and configurations |
 | `batches` | Range of cohorts of a run: state, deaths of its workers, current worker and token, and error |
 | `outcomes` | Simulation: the fields of Core's `UnitOutcome`, and nothing that the study already says |
+| `summaries` | Configuration of a completed run: its figures, calculated once from `outcomes` (D002) |
 
 Monthly values are not stored. They are calculated again for one configuration, and their outcomes are
 compared with the stored ones, because another version of Core could give others.
@@ -91,6 +92,9 @@ A paused run can also become `cancelled`, or, when its last running batches end,
 * **completed:** every batch is saved. Final.
 * **resume** works from `paused` and `failed`, and runs only the batches that are not saved. The run
   becomes `queued`, or `running` if a batch that was running when it was paused has not ended.
+
+A run that is `completed`, `failed`, or `cancelled` can be deleted, with its batches and results. Whoever still
+works for it finds that it does not exist, and ends without an error.
 
 A worker that the supervisor stops, or that dies with it, does not count as a death.
 

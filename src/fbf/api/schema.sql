@@ -68,3 +68,20 @@ CREATE TABLE outcomes (
     failure_state       text,
     PRIMARY KEY (run_id, configuration_index, cohort_index)
 );
+
+-- Figures of each configuration of a completed run, calculated once from its outcomes (D002). The
+-- sums are kept, and not the means, so that the means are divided in one place.
+CREATE TABLE summaries (
+    run_id              integer NOT NULL REFERENCES runs,
+    configuration_index integer NOT NULL,
+    simulations         integer NOT NULL,
+    successes           integer NOT NULL,
+    lowest_wealth       numeric NOT NULL,
+    median_wealth       numeric NOT NULL,
+    wealth_sum          numeric NOT NULL,
+    highest_wealth      numeric NOT NULL,
+    worst_drawdown      double precision,
+    drawdown_sum        numeric,
+    drawdown_count      integer NOT NULL,
+    PRIMARY KEY (run_id, configuration_index)
+);

@@ -14,7 +14,7 @@ import psycopg
 from fbf.core import CohortBatchResult
 from psycopg import errors
 
-from fbf.api.runs import end_run, lock_run
+from fbf.api.runs import RunNotFound, end_run, lock_run
 
 MAX_DEATHS = 3
 
@@ -72,10 +72,11 @@ def claim_batch(connection: psycopg.Connection, run: UUID, worker: UUID) -> Batc
     return Batch(run=run, index=index, cohorts=range(first, end), token=token)
 
 
-def save_batch(connection: psycopg.Connection, batch: Batch, result: CohortBatchResult) -> None:
+def save_batch(connection: psycopg.Connection, batch: Batch, result: CohortBatchResult) -> bool:
     """Save the outcomes of a batch, complete it, and complete the run if it was the last one.
 
-    Raises ``BatchLost``, saving nothing, when the token is not the current one or the run ended.
+    Returns whether it completed the run. Raises ``BatchLost``, saving nothing, when the token is
+    not the current one, or the run ended or was deleted.
     """
     try:
         with connection.transaction():
@@ -88,7 +89,7 @@ def save_batch(connection: psycopg.Connection, batch: Batch, result: CohortBatch
             ).rowcount
             if saved != 1 or state not in ("running", "paused"):
                 raise BatchLost(f"batch {batch.index} of run {batch.run}")
-            connection.execute(
+            completed = connection.execute(
                 """
                 UPDATE runs SET state = 'completed', finished_at = now()
                 WHERE id = %s AND NOT EXISTS (
@@ -96,9 +97,10 @@ def save_batch(connection: psycopg.Connection, batch: Batch, result: CohortBatch
                 )
                 """,
                 [run_id],
-            )
-    except errors.UniqueViolation:
-        # Another worker has already saved this batch.
+            ).rowcount
+            return completed == 1
+    except (errors.UniqueViolation, RunNotFound):
+        # Another worker has already saved this batch, or the run was cancelled and deleted.
         raise BatchLost(f"batch {batch.index} of run {batch.run}") from None
 
 
@@ -106,7 +108,8 @@ def _copy_outcomes(
     connection: psycopg.Connection, batch: Batch, result: CohortBatchResult
 ) -> int:
     row = connection.execute("SELECT id FROM runs WHERE uuid = %s", [batch.run]).fetchone()
-    assert row is not None
+    if row is None:
+        raise RunNotFound(batch.run)
     run_id: int = row[0]
     with (
         connection.cursor() as cursor,
@@ -238,3 +241,11 @@ def list_active_runs(connection: psycopg.Connection) -> tuple[ActiveRun, ...]:
         """
     )
     return tuple(ActiveRun(*row) for row in rows)
+
+
+def list_completed_runs(connection: psycopg.Connection, runs: Iterable[UUID]) -> set[UUID]:
+    """Return which of these runs are completed."""
+    rows = connection.execute(
+        "SELECT uuid FROM runs WHERE uuid = ANY (%s) AND state = 'completed'", [list(runs)]
+    )
+    return {uuid for (uuid,) in rows}
