@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryFile
+from types import FrameType
 from typing import IO
 from uuid import UUID, uuid4
 
@@ -33,10 +35,6 @@ from fbf.api.settings import Settings
 
 _POLL_SECONDS = 0.5
 _RECONNECT_SECONDS = 2.0
-_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGCHLD}
-# ``nohup`` ignores it, but a signal that is blocked and waited for would arrive anyway.
-if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
-    _SIGNALS.remove(signal.SIGHUP)
 _CONNECTION_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
 # Workers already share the processors, and each thread would reserve memory.
 _ONE_THREAD = dict.fromkeys(("NUMBA_NUM_THREADS", "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"), "1")
@@ -60,22 +58,54 @@ class _Worker:
     stopping: bool = False
 
 
+class _Signals:
+    """Notes the signals that ask to stop, which may arrive during a query, and waits for them.
+
+    They are not blocked, because the libraries have threads that would receive them anyway.
+    """
+
+    def __init__(self) -> None:
+        self._stop = False
+        # Python writes here when a signal arrives, so one that comes just before the wait ends it.
+        self._received, written = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+        signal.set_wakeup_fd(written, warn_on_full_buffer=False)
+        signal.signal(signal.SIGCHLD, lambda number, frame: None)
+        for number in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(number, self._request_stop)
+        # ``nohup`` ignores it.
+        if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
+            signal.signal(signal.SIGHUP, self._request_stop)
+
+    def _request_stop(self, number: int, frame: FrameType | None) -> None:
+        self._stop = True
+        # A second one ends the process at once, in case a query never ends. Closing a terminal can
+        # send several SIGHUP.
+        if number != signal.SIGHUP:
+            signal.signal(number, signal.SIG_DFL)
+
+    def stop_requested(self, timeout: float) -> bool:
+        """Wait until a worker ends, the time passes, or a signal asks to stop."""
+        if not self._stop and select.select([self._received], [], [], timeout)[0]:
+            os.read(self._received, 4096)
+        return self._stop
+
+
 def supervise(settings: Settings) -> None:
     """Run the queued studies until SIGTERM, SIGINT, or SIGHUP, which closing the terminal sends.
 
     Raises ``SupervisorRunning`` if there is another one. If the connection is lost later, stops the
     workers, because another supervisor could then take the lock, and connects again.
     """
-    signal.pthread_sigmask(signal.SIG_BLOCK, _SIGNALS)
+    signals = _Signals()
     connection: psycopg.Connection | None = _connect(settings)
     while connection is not None:
         try:
             with connection:
-                _serve(connection, settings)
+                _serve(connection, settings, signals)
             return
         except _CONNECTION_ERRORS as error:
             _log.error("connection lost, so the workers were stopped: %s", error)
-        connection = _reconnect(settings)
+        connection = _reconnect(settings, signals)
 
 
 def _connect(settings: Settings) -> psycopg.Connection:
@@ -86,9 +116,9 @@ def _connect(settings: Settings) -> psycopg.Connection:
     return connection
 
 
-def _reconnect(settings: Settings) -> psycopg.Connection | None:
+def _reconnect(settings: Settings, signals: _Signals) -> psycopg.Connection | None:
     """Try until it connects, or return ``None`` if it is told to stop."""
-    while not _stop_requested(_RECONNECT_SECONDS):
+    while not signals.stop_requested(_RECONNECT_SECONDS):
         try:
             return _connect(settings)
         # The server may take some time to notice that the previous connection ended.
@@ -97,13 +127,7 @@ def _reconnect(settings: Settings) -> psycopg.Connection | None:
     return None
 
 
-def _stop_requested(timeout: float) -> bool:
-    """Wait until a worker ends, the time passes, or a signal asks to stop."""
-    received = signal.sigtimedwait(_SIGNALS, timeout)
-    return received is not None and received.si_signo != signal.SIGCHLD
-
-
-def _serve(connection: psycopg.Connection, settings: Settings) -> None:
+def _serve(connection: psycopg.Connection, settings: Settings, signals: _Signals) -> None:
     if returned := return_running_batches(connection):
         _log.info("returned %d interrupted batches to the queue", returned)
     _log.info(
@@ -117,7 +141,7 @@ def _serve(connection: psycopg.Connection, settings: Settings) -> None:
     try:
         while True:
             _supervise_once(connection, settings, workers, failed_starts)
-            if _stop_requested(_POLL_SECONDS):
+            if signals.stop_requested(_POLL_SECONDS):
                 break
     finally:
         for worker in workers.values():

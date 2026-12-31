@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import signal
 import subprocess
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -22,6 +24,7 @@ from tests.support import (
     expected_outcomes,
     running_workers,
     saved_outcomes,
+    service_environment,
     small_study,
     wait_at,
     wait_for_state,
@@ -101,6 +104,58 @@ def test_a_stop_returns_the_batches_without_counting_a_death(
     interrupted.check_that_it_ends_well()
 
 
+def test_a_stop_during_a_query_waits_for_it_and_a_second_one_does_not(
+    connection: psycopg.Connection, start_supervisor: StartSupervisor
+) -> None:
+    def waiting() -> bool:
+        row = connection.execute(
+            "SELECT count(*) FROM pg_stat_activity"
+            " WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        ).fetchone()
+        return row == (1,)
+
+    for signals, status in ((1, 0), (2, -signal.SIGTERM)):
+        supervisor = start_supervisor()
+        supervisor.wait_for_log("ready")
+        with connection.transaction():
+            connection.execute("LOCK TABLE runs, batches")
+            wait_until(waiting, "a query of the supervisor held by the lock")
+            supervisor.process.send_signal(signal.SIGTERM)
+            with pytest.raises(subprocess.TimeoutExpired):
+                supervisor.process.wait(timeout=1)
+            if signals == 2:
+                assert supervisor.stop() == status
+        assert supervisor.process.wait(timeout=30) == status
+        assert ("stopped" in supervisor.log.read_text()) == (status == 0)
+
+
+def test_no_supervisor_survives_the_tests_that_started_it(
+    settings: Settings, tmp_path: Path
+) -> None:
+    code = (
+        "import os, sys, time; from pathlib import Path; "
+        "from tests.support import SupervisorProcess; "
+        "supervisor = SupervisorProcess(dict(os.environ), Path(sys.argv[1])); "
+        "supervisor.wait_for_log('ready'); print(supervisor.process.pid, flush=True); "
+        "time.sleep(60)"
+    )
+    tests = subprocess.Popen(
+        [sys.executable, "-c", code, str(tmp_path / "log")],
+        env=service_environment(settings, tmp_path),
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    with tests:
+        assert tests.stdout is not None
+        supervisor = int(tests.stdout.readline())
+        os.kill(supervisor, 0)
+        tests.kill()
+
+    # A process that has ended, but that nobody has collected yet, has no arguments.
+    arguments = Path(f"/proc/{supervisor}/cmdline")
+    wait_until(lambda: not arguments.exists() or not arguments.read_bytes(), "its end")
+
+
 @contextmanager
 def _new_processes_with_hangup(action: signal.Handlers) -> Iterator[None]:
     """Fix what a new process inherits for SIGHUP, which ``nohup`` changes for the tests too."""
@@ -119,6 +174,7 @@ def test_with_nohup_it_outlives_its_terminal(start_supervisor: StartSupervisor) 
     supervisor.process.send_signal(signal.SIGHUP)
     with pytest.raises(subprocess.TimeoutExpired):
         supervisor.process.wait(timeout=2)
+    assert supervisor.stop() == 0
 
 
 def test_after_losing_the_connection_it_stops_the_workers_and_connects_again(

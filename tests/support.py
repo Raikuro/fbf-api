@@ -138,6 +138,15 @@ def worker_pids(of: UUID) -> list[int]:
     return pids
 
 
+def _command(name: str) -> list[str]:
+    """Return a command of fbf-api that also ends if these tests are killed."""
+    code = (
+        "import sys; from fbf.api.worker import _die_with_supervisor; "
+        "_die_with_supervisor(int(sys.argv.pop(1))); from fbf.api.main import main; main()"
+    )
+    return [sys.executable, "-c", code, str(os.getpid()), name]
+
+
 class SupervisorProcess:
     """A real ``fbf-api work``, with its log in a file."""
 
@@ -145,7 +154,7 @@ class SupervisorProcess:
         self.log = log
         with log.open("ab") as output:
             self.process = subprocess.Popen(
-                [sys.executable, "-c", "from fbf.api.main import main; main()", "work"],
+                _command("work"),
                 env=environment,
                 stdout=output,
                 stderr=output,
@@ -202,7 +211,7 @@ def server_process(
 ) -> Iterator[subprocess.Popen[bytes]]:
     output = log.open("ab")
     process: subprocess.Popen[bytes] = subprocess.Popen(
-        [sys.executable, "-c", "from fbf.api.main import main; main()", command],
+        _command(command),
         env=environment,
         stdout=output,
         stderr=output,

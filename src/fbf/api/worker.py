@@ -90,8 +90,6 @@ def _work(connection: psycopg.Connection, data_dir: Path, run: UUID, worker: UUI
 def main(arguments: list[str]) -> None:
     run, worker, supervisor_pid, data_dir = arguments
     _die_with_supervisor(int(supervisor_pid))
-    # The supervisor blocks the signals that it waits for, and a new process inherits that.
-    signal.pthread_sigmask(signal.SIG_SETMASK, [])
     with connect(os.environ["FBF_API_DATABASE_URL"]) as connection:
         work(connection, Path(data_dir), UUID(run), UUID(worker))
 
