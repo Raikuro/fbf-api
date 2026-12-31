@@ -1,6 +1,6 @@
 # 009 - Say When There Is No Supervisor
 
-- **Status:** proposed
+- **Status:** approved
 - **Version:** unassigned
 - **Priority:** high
 - **Created:** 2026-12-31

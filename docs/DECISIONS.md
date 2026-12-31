@@ -66,8 +66,12 @@ study stays, because another run may share it.
 of the time of a run. `double precision` for the wealth saves 7 % of the space, and the sums would not be exact.
 Without the primary key, a batch could be saved twice.
 
+A run stores the version of Core that it was created with, and no other version runs its batches or its trajectories. A
+hash of the source files of Core was rejected, because a released version always names the same code.
+
 **Consequence:** After a change of data or of Core, the trajectories of an old run may be refused. Run the
-study again.
+study again. During development the version is always `0.1.0.dev0`, so a run that is resumed after changing Core mixes
+the results of both. After such a change, run the study again instead of resuming it.
 
 ---
 

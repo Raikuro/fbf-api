@@ -1,6 +1,6 @@
 # 010 - Run All the Batches with the Same Code of Core
 
-- **Status:** proposed
+- **Status:** discarded, see D002
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-31
