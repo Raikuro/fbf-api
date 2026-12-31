@@ -1,6 +1,6 @@
 # 013 - Choose the Disk of the Database
 
-- **Status:** proposed
+- **Status:** approved
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-31
