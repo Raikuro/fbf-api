@@ -81,7 +81,8 @@ class _Signals:
         # A second one ends the process at once, in case a query never ends. Closing a terminal can
         # send several SIGHUP.
         if number != signal.SIGHUP:
-            signal.signal(number, signal.SIG_DFL)
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
     def stop_requested(self, timeout: float) -> bool:
         """Wait until a worker ends, the time passes, or a signal asks to stop."""

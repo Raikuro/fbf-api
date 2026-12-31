@@ -114,7 +114,7 @@ def test_a_stop_during_a_query_waits_for_it_and_a_second_one_does_not(
         ).fetchone()
         return row == (1,)
 
-    for signals, status in ((1, 0), (2, -signal.SIGTERM)):
+    for second, status in ((None, 0), (signal.SIGTERM, -15), (signal.SIGINT, -2)):
         supervisor = start_supervisor()
         supervisor.wait_for_log("ready")
         with connection.transaction():
@@ -123,8 +123,8 @@ def test_a_stop_during_a_query_waits_for_it_and_a_second_one_does_not(
             supervisor.process.send_signal(signal.SIGTERM)
             with pytest.raises(subprocess.TimeoutExpired):
                 supervisor.process.wait(timeout=1)
-            if signals == 2:
-                assert supervisor.stop() == status
+            if second is not None:
+                assert supervisor.stop(second) == status
         assert supervisor.process.wait(timeout=30) == status
         assert ("stopped" in supervisor.log.read_text()) == (status == 0)
 
