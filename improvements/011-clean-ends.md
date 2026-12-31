@@ -1,6 +1,6 @@
 # 011 - End the Supervisor and the Test Processes Cleanly
 
-- **Status:** approved
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** low
 - **Created:** 2026-12-31
@@ -18,5 +18,10 @@ A signal handler that sets a flag, and in the tests a parent-death signal, as th
 
 ## Acceptance criteria
 
-- [ ] A SIGTERM during a query ends with `stopped` in the log
-- [ ] Killing pytest leaves no process
+- [x] A SIGTERM during a query ends with `stopped` in the log
+- [x] Killing pytest leaves no process
+
+## Resolution
+
+Handlers set a flag, so a signal waits for the query to end, and a second one ends the process at once. The processes of the
+tests die with pytest, also after SIGKILL.
