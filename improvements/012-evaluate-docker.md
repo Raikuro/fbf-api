@@ -4,7 +4,7 @@
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-31
-- **Related:** D003, D005, `fbf-core` 053
+- **Related:** D003, D005
 
 ## Motivation
 
