@@ -5,9 +5,13 @@ results in PostgreSQL.
 
 ## Requirements
 
-- Linux and Python 3.13 or later.
-- Docker, for the database and for the tests.
-- A checkout of `fbf-core` next to this repository, as `../fbf-core`.
+| Needs | For |
+|---|---|
+| Linux, and Python 3.13 or later | |
+| Docker | PostgreSQL, also in the tests |
+| `fbf-core`, which installs NumPy and Numba, from a checkout at `../fbf-core` | Running the studies, and their data |
+| FastAPI and Uvicorn | The HTTP server |
+| `psycopg` and `psycopg-pool` | The connection to PostgreSQL |
 
 ## Install
 
@@ -83,12 +87,12 @@ service does not:
 .venv/bin/python - <<'PY'
 from decimal import Decimal
 from pathlib import Path
+import yaml
 from fbf.core import StudyConfiguration, StudyDefinition
 from fbf.core.domain import Currency, Money
-from fbf.core.study import load_yaml
 
-config = StudyConfiguration.from_yaml(
-    load_yaml(Path("../fbf-core/examples/studies/ern_part49.yaml"))
+config = StudyConfiguration.from_mapping(
+    yaml.safe_load(Path("../fbf-core/examples/studies/ern_part49.yaml").read_text())
 )
 definition = StudyDefinition(config, Money(Decimal("1000000"), Currency.EUR))
 Path("study.json").write_text(definition.to_text(), encoding="utf-8")

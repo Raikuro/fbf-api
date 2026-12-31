@@ -12,7 +12,7 @@ their results. See [`README.md`](README.md) to install and use it, and
 |----------|-------|
 | Package name | `fbf-api` |
 | Root namespace | `fbf.api` |
-| Runtime dependencies | `fbf-core[numba]`, `fastapi`, `uvicorn`, `psycopg[binary]`, `psycopg-pool` |
+| Runtime dependencies | `fbf-core`, `fastapi`, `uvicorn`, `psycopg[binary]`, `psycopg-pool` |
 | Python requirement | ≥ 3.13, on Linux |
 | Console entry point | `fbf-api` |
 

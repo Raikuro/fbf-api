@@ -21,6 +21,7 @@ from uuid import UUID, uuid4
 
 import httpx2
 import psycopg
+import yaml
 from fbf.core import (
     OpenStudy,
     StudyConfiguration,
@@ -32,7 +33,6 @@ from fbf.core import (
     run_cohort_batch,
 )
 from fbf.core.domain import Currency, Money
-from fbf.core.study import load_yaml
 
 from fbf.api import runs
 from fbf.api.runs import Run, get_run, list_outcomes
@@ -52,7 +52,7 @@ DEADLINE_SECONDS = 30.0
 
 def shipped_study(name: str, **changes: Any) -> OpenStudy:
     """Open a study of Core."""
-    config = StudyConfiguration.from_yaml(load_yaml(STUDIES / name))
+    config = StudyConfiguration.from_mapping(yaml.safe_load((STUDIES / name).read_text()))
     wealth = Money(Decimal(1000000), Currency.EUR)
     return open_study(StudyDefinition(replace(config, **changes), wealth), str(DATA_DIR))
 

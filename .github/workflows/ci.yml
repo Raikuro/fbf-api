@@ -28,7 +28,7 @@ jobs:
         working-directory: fbf-api
         run: |
           python -m venv .venv
-          .venv/bin/pip install -e "../fbf-core[numba]" -e ".[dev]"
+          .venv/bin/pip install -e "../fbf-core" -e ".[dev]"
 
       - name: Download the research data of Core
         run: python fbf-core/tools/fetch_data.py
@@ -59,7 +59,7 @@ jobs:
       - name: Install the built wheel in a fresh environment
         run: |
           python -m venv /tmp/smoke-test
-          /tmp/smoke-test/bin/pip install "fbf-core[numba] @ git+https://github.com/Raikuro/fbf-core@main"
+          /tmp/smoke-test/bin/pip install "fbf-core @ git+https://github.com/Raikuro/fbf-core@main"
           /tmp/smoke-test/bin/pip install dist/*.whl
 
       - name: Verify the entry point

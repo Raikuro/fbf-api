@@ -22,7 +22,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "fbf-core[numba]",
+    "fbf-core",
     "fastapi>=0.141",
     "uvicorn>=0.52",
     "psycopg[binary]>=3.2",
