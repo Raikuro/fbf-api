@@ -8,7 +8,7 @@ approves it. Delete a card once it is `done` or `discarded`; Git keeps its text.
 
 | Card | Status | Priority |
 |---|---|---|
-| [009 - Say When There Is No Supervisor](009-say-when-there-is-no-supervisor.md) | approved | high |
+| [009 - Say When There Is No Supervisor](009-say-when-there-is-no-supervisor.md) | done | high |
 | [011 - End the Supervisor and the Test Processes Cleanly](011-clean-ends.md) | approved | low |
 
 The next number is 012.

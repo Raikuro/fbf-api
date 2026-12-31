@@ -1,6 +1,6 @@
 # 009 - Say When There Is No Supervisor
 
-- **Status:** approved
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** high
 - **Created:** 2026-12-31
@@ -19,6 +19,12 @@ say that no supervisor is running, next to a run that has not ended. Handle SIGH
 
 ## Acceptance criteria
 
-- [ ] `/health` says it, with and without a supervisor
-- [ ] Both clients show it
-- [ ] Automated test
+- [x] `/health` says it, with and without a supervisor
+- [x] Both clients show it
+- [x] Automated test
+
+## Resolution
+
+`/health` has `supervisor_running`, read from `pg_locks`. The CLI warns after the commands that show or start a run, and the
+UI on the pages that follow one. The supervisor handles SIGHUP as SIGTERM, unless `nohup` made it ignore the signal. A signal
+during a query still ends it with an error: card 011.
