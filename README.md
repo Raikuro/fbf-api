@@ -107,6 +107,12 @@ curl -sS "http://127.0.0.1:8765/runs/$uuid/outcomes?limit=5"
 curl -sS "http://127.0.0.1:8765/runs/$uuid/trajectories?configuration_index=0&first_cohort=0&cohorts=1"
 ```
 
+Delete a run that has ended, with all its results. It cannot be undone:
+
+```bash
+curl -sS -X DELETE "http://127.0.0.1:8765/runs/$uuid"
+```
+
 Money and other decimal values are strings in JSON. Times are ISO 8601 with a time zone. To only see
 the size and memory plan of a study, send the same body to `POST /estimates`.
 

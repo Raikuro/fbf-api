@@ -5,13 +5,15 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 from threading import Event, Thread
-from uuid import uuid4
+from types import ModuleType
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from fbf.core import OpenStudy, run_cohort_batch
 
+from fbf.api import app as app_module, trajectories
 from fbf.api.app import create_app
 from fbf.api.database import connect, snapshot
 from fbf.api.queue import BatchLost, claim_batch, save_batch
@@ -214,3 +216,37 @@ def test_a_reader_sees_a_run_whole_or_not_at_all(
             assert len(list_outcomes(reader, run.uuid)) == run.units
         with pytest.raises(RunNotFound):
             get_run(reader, run.uuid)
+
+
+@pytest.mark.parametrize(
+    ("path", "module", "reader"),
+    [
+        ("/results", app_module, "summarize_results"),
+        ("/outcomes", app_module, "get_cohorts"),
+        ("/highest-rates?target=0.95", app_module, "find_highest_rates"),
+        ("/trajectories?configuration_index=0&first_cohort=0", trajectories, "get_cohorts"),
+    ],
+)
+def test_each_route_answers_whole_when_the_run_is_deleted_meanwhile(
+    connection: psycopg.Connection,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    module: ModuleType,
+    reader: str,
+) -> None:
+    run = _completed(connection, settings, small_study(last=date(1928, 12, 1)))
+    original = getattr(module, reader)
+
+    def delete_after(own: psycopg.Connection, uuid: UUID, *rest: object) -> object:
+        get_run(own, uuid)  # so the snapshot exists before the deletion
+        delete_run(connection, uuid)
+        return original(own, uuid, *rest)
+
+    with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:
+        whole = client.get(f"/runs/{run.uuid}{path}")
+        assert whole.status_code == 200
+        monkeypatch.setattr(module, reader, delete_after)
+        during = client.get(f"/runs/{run.uuid}{path}")
+        assert (during.status_code, during.json()) == (200, whole.json())
+        assert client.get(f"/runs/{run.uuid}").status_code == 404

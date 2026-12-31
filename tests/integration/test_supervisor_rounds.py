@@ -122,3 +122,20 @@ def test_failed_starts_are_forgotten_when_their_run_ends(
         rounds.end_all(status=1)
         rounds.next()
         assert get_run(connection, run.uuid).state == state
+
+
+@pytest.mark.parametrize(("state", "killed"), [("completed", False), ("cancelled", True)])
+def test_only_the_workers_of_an_unfinished_run_are_killed_when_it_ends(
+    connection: psycopg.Connection,
+    settings: Settings,
+    rounds: _Rounds,
+    state: str,
+    killed: bool,
+) -> None:
+    create_run(connection, small_study(), settings)
+    rounds.next()
+    (worker,) = rounds.workers.values()
+    connection.execute("UPDATE runs SET state = %s", [state])
+    rounds.next()
+    # The last worker of a completed run is still saving its summary.
+    assert (worker.process.status is not None) == killed

@@ -58,7 +58,9 @@ the run locked for those seconds, which stops the supervisor and a cancellation,
 finished batch. If that worker dies, the first reader saves them. A run that is not completed is always calculated.
 
 A run that has ended can be deleted, which takes 3 seconds for the largest one. PostgreSQL uses the space again for
-other runs, but does not return it to the disk. The study stays, because another run may share it.
+other runs, but does not return it to the disk. The deletion locks the run, so the supervisor waits for it if a worker of that run
+has just ended. A client that lists the runs gets a 404 if the last one of its page is deleted, and starts again. The
+study stays, because another run may share it.
 
 **Alternatives rejected** (measured on 2026-12-31 with 400,000 simulations): binary `COPY` saves less than 0.5 %
 of the time of a run. `double precision` for the wealth saves 7 % of the space, and the sums would not be exact.
@@ -106,7 +108,11 @@ batches, and started without the compiled kernels (2026-12-29):
 With the default threads, `VmData` is about 550 MiB larger on a computer with 16 processors, because each
 thread reserves memory that it does not use. This is why a worker has one thread.
 
-**Alternatives rejected:** Permanent workers shared by all runs, for the reason above. Leases with a
+**Limits:** Nothing starts the supervisor again if it dies. No result is lost, and the next start continues the runs. A
+worker that hangs keeps its run active until somebody cancels it.
+
+**Alternatives rejected:** Permanent workers shared by all runs, for the reason above. A time limit for a batch,
+because no batch is known to hang, and a wrong limit would stop a correct one. Leases with a
 heartbeat, which are needed only with several supervisors. For the memory limit: polling the resident
 memory, which would stop most of these studies because of the shared files, and would miss a peak between
 two polls. A cgroup through `systemd-run --user`, which needs a user session of systemd, and kills the worker

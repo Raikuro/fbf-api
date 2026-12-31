@@ -20,6 +20,7 @@ from fbf.core import UnitOutcome, run_trajectories
 from fbf.core.domain import Allocation
 from fbf.core.execution import MonthlyResult
 
+from fbf.api.database import snapshot
 from fbf.api.runs import get_cohorts, list_outcomes, open_run_study
 from fbf.api.settings import Settings
 
@@ -128,14 +129,15 @@ def _calculate(
             raise TrajectoryOutOfRange(
                 f"cohorts range {cohorts} is outside 0..{len(study.cohorts)}"
             )
-        cohort_dates = get_cohorts(connection, run_uuid)
-        stored = list_outcomes(
-            connection,
-            run_uuid,
-            configuration_index=configuration_index,
-            after=(configuration_index, cohorts.start - 1),
-            limit=len(cohorts),
-        )
+        with snapshot(connection):
+            cohort_dates = get_cohorts(connection, run_uuid)
+            stored = list_outcomes(
+                connection,
+                run_uuid,
+                configuration_index=configuration_index,
+                after=(configuration_index, cohorts.start - 1),
+                limit=len(cohorts),
+            )
 
     stored_by_cohort = {
         outcome.cohort_index: outcome for outcome in stored if outcome.cohort_index < cohorts.stop
