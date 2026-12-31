@@ -3,11 +3,12 @@
 Where things stand now. The coordinator rewrites this file at the end of each block and always before
 stopping. It holds one current state, not a log: Git keeps earlier ones.
 
-- **Done last:** `/health` says whether a supervisor runs, and closing its terminal ends it cleanly. The schema has version 2,
-  so a database of version 1 is refused.
+- **Done last:** the supervisor ends cleanly during a query, `/health` says whether one runs, and no process outlives the tests.
+  The schema has version 2, so a database of version 1 is refused.
 - **In progress:** nothing.
 - **Waiting for the owner:** nothing.
-- **Next step:** card 011, approved. The order of work is in `../fbf-core/docs/ROADMAP.md`.
+- **Next step:** nothing approved. The order of work of the repositories is in
+  `../fbf-core/docs/ROADMAP.md`.
 
 ## Known test failures
 
