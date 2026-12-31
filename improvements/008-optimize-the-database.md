@@ -1,6 +1,6 @@
 # 008 - Optimize the Database
 
-- **Status:** approved
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** low
 - **Created:** 2026-12-31
@@ -41,6 +41,18 @@ In this order:
 
 ## Acceptance criteria
 
-- [ ] The results of a completed run of the largest study are read in less than 0.1 s, and are equal to the current ones
-- [ ] Deleting a run removes its outcomes, and is refused while the run is active
-- [ ] Each change is measured with a database on disk
+- [x] The results of a completed run of the largest study are read in less than 0.1 s, and are equal to the current ones
+- [x] Deleting a run removes its outcomes, and is refused while the run is active
+- [x] Each change is measured with a database on disk
+
+## Resolution
+
+Done on 2026-12-31, and described in D002. Measured with the largest study, 6,573,420 simulations, and PostgreSQL on disk:
+
+| | Before | Now |
+|---|---:|---:|
+| Results of the completed run | 6.08 s | 0.04 s |
+| Highest rates | not measured | 0.04 s |
+
+The answers are equal. Until the last worker saves the summary, 6.7 s after the end of that run, they are calculated as
+before. Deleting that run took 2.9 s.

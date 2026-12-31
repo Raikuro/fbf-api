@@ -1,6 +1,6 @@
 # 007 - Review the Architecture and Its Weak Points
 
-- **Status:** approved
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-31
@@ -24,6 +24,13 @@ Review the service against its invariants. Each confirmed weak point becomes a c
 
 ## Acceptance criteria
 
-- [ ] Each point above is confirmed with evidence, or discarded with the reason
-- [ ] The review looked for other weak points in failures, concurrency, and limits
-- [ ] Each confirmed one has a card or a decision
+- [x] Each point above is confirmed with evidence, or discarded with the reason
+- [x] The review looked for other weak points in failures, concurrency, and limits
+- [x] Each confirmed one has a card or a decision
+
+## Resolution
+
+Reviewed on 2026-12-31. Confirmed: nobody can see that the supervisor died (card 009), a run can mix two versions of the
+code of Core (010), and a supervisor and test processes that do not end cleanly (011). Deleting runs is in card 008.
+Discarded: `create_app`, whose complexity is the sum of short routes. Decided in D003: nothing restarts the supervisor,
+and a batch has no time limit. No migrations while no version is published (`ARCHITECTURE.md`).
