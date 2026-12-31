@@ -7,7 +7,7 @@ stopping. It holds one current state, not a log: Git keeps earlier ones.
   The schema has version 2, so a database of version 1 is refused.
 - **In progress:** nothing.
 - **Waiting for the owner:** nothing.
-- **Next step:** nothing approved. The order of work of the repositories is in
+- **Next step:** card 012, after step 53. The order of work of the repositories is in
   `../fbf-core/docs/ROADMAP.md`.
 
 ## Known test failures
