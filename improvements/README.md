@@ -9,6 +9,5 @@ approves it. Delete a card once it is `done` or `discarded`; Git keeps its text.
 | Card | Status | Priority |
 |---|---|---|
 | [012 - Evaluate running the application in Docker](012-evaluate-docker.md) | approved | medium |
-| [013 - Choose the disk of the database](013-where-the-database-lives.md) | approved | medium |
 
 The next number is 014.
