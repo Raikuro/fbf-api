@@ -6,7 +6,7 @@ stopping. It holds one current state, not a log: Git keeps earlier ones.
 - **Done last:** the supervisor ends cleanly during a query, `/health` says whether one runs, and no process outlives the tests.
   The schema has version 2, so a database of version 1 is refused.
 - **In progress:** nothing.
-- **Waiting for the owner:** nothing.
+- **Waiting for the owner:** approval of card 013, the disk of the database.
 - **Next step:** card 012, after step 53. The order of work of the repositories is in
   `../fbf-core/docs/ROADMAP.md`.
 
