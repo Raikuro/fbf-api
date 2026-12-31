@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
@@ -338,4 +339,16 @@ def test_a_run_is_not_opened_with_other_data_or_another_core(
 
     connection.execute("UPDATE runs SET core_version = '0.0.9'")
     with pytest.raises(RunStudyChanged, match=r"version 0\.0\.9 of fbf-core"):
+        open_run_study(connection, run.uuid, settings.data_dir)
+
+
+def test_a_run_whose_study_core_now_refuses_says_why(
+    connection: psycopg.Connection, settings: Settings
+) -> None:
+    run = create_run(connection, small_study(), settings)
+    # As if it had been stored by a Core that accepted this loan limit.
+    definition = json.loads(get_definition(connection, run.uuid).to_text())
+    definition["config"]["debt_ltv_limit"] = "2"
+    connection.execute("UPDATE studies SET definition = %s", [json.dumps(definition)])
+    with pytest.raises(RunStudyChanged, match=r"refuses the study.*debt\.ltv_limit"):
         open_run_study(connection, run.uuid, settings.data_dir)

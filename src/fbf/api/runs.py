@@ -66,7 +66,7 @@ class RunStateError(Exception):
 
 
 class RunStudyChanged(Exception):
-    """The data or the Core version are not those with which the run was created."""
+    """The data or Core are not those with which the run was created."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -583,7 +583,7 @@ def get_definition_text(connection: psycopg.Connection, uuid: UUID) -> str:
 def open_run_study(connection: psycopg.Connection, uuid: UUID, data_dir: Path) -> OpenStudy:
     """Open the study of a run, with the same data and Core version as when it was created.
 
-    Raises ``RunStudyChanged`` when either is different.
+    Raises ``RunStudyChanged`` when either is different, or when Core now refuses the study.
     """
     run = get_run(connection, uuid)
     # First, because another version may not even read the definition.
@@ -592,7 +592,14 @@ def open_run_study(connection: psycopg.Connection, uuid: UUID, data_dir: Path) -
             f"the run was created with version {run.core_version} of fbf-core, and the installed "
             f"one is {core_version}. Run the study again"
         )
-    study = open_study(get_definition(connection, uuid), str(data_dir))
+    try:
+        definition = get_definition(connection, uuid)
+    except ValueError as error:
+        raise RunStudyChanged(
+            f"the installed fbf-core refuses the study of this run: {error}. Correct the study, "
+            "and run it as a new one"
+        ) from error
+    study = open_study(definition, str(data_dir))
     if study.provenance.data_hash != run.data_hash:
         raise RunStudyChanged(
             f"the data has changed since the run was created: its hash was {run.data_hash}, and "
