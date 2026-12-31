@@ -1,6 +1,6 @@
 # 008 - Optimize the Database
 
-- **Status:** proposed
+- **Status:** approved
 - **Version:** unassigned
 - **Priority:** low
 - **Created:** 2026-12-31

@@ -8,7 +8,7 @@ approves it. Delete a card once it is `done` or `discarded`; Git keeps its text.
 
 | Card | Status | Priority |
 |---|---|---|
-| [007 - Review the architecture and its weak points](007-review-architecture.md) | proposed | medium |
-| [008 - Optimize the database](008-optimize-the-database.md) | proposed | low |
+| [007 - Review the architecture and its weak points](007-review-architecture.md) | approved | medium |
+| [008 - Optimize the database](008-optimize-the-database.md) | approved | low |
 
 The next number is 009.
