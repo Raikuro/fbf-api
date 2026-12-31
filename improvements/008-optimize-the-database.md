@@ -28,12 +28,14 @@ More `work_mem` did not make the summary of the results faster.
 In this order:
 
 1. Save the summary of each configuration when the run is completed. It is calculated again on each request, and takes
-   5.9 s in the largest study (D002).
-2. Let the owner delete a run and its outcomes. Today the database only grows (card 007).
-3. Use binary `COPY`, about 15 % faster and with equal values.
+   5.9 s in the largest study (D002). It adds little: one row for each configuration, 600 kB for the 3,780 of that study
+   (measured on 2026-12-31), next to about 700 MB of outcomes.
+2. Let the owner delete a run and its outcomes. Today the database only grows (card 007), and the only way to clean it is
+   to delete the whole volume or write SQL by hand.
 
 ## Discarded
 
+- Binary `COPY`: it saves 15 % of the time to save, which is at most 3 % of a batch, so less than 0.5 % of a run.
 - `double precision` for `final_wealth`: it saves 7 % of the space, and the sums would stop being exact (D002).
 - No primary key: reading the outcomes and refusing a batch saved twice depend on it.
 

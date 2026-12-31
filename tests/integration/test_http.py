@@ -102,10 +102,12 @@ def test_post_run_returns_202_at_once_and_is_readable_from_a_new_app(
     assert run["uuid"]
     assert response.headers["location"] == f"/runs/{run['uuid']}"
     assert datetime.fromisoformat(run["created_at"]).tzinfo is not None
-    assert run["started_at"] is None and run["finished_at"] is None
+    assert run["started_at"] is None
+    assert run["finished_at"] is None
     assert run["batches_total"] >= 1
     assert run["batches_completed"] == 0
-    assert "progress" not in run and "times" not in run
+    assert "progress" not in run
+    assert "times" not in run
     assert run["estimate"]["batch_bytes"] > 0
     assert run["error"] is None
 

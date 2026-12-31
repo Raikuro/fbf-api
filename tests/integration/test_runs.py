@@ -158,7 +158,8 @@ def test_a_failed_run_keeps_its_error_until_it_is_resumed(
 
     failed = get_run(connection, run.uuid)
     assert failed.error == "broken batch"
-    assert failed.started_at is not None and failed.finished_at is not None
+    assert failed.started_at is not None
+    assert failed.finished_at is not None
 
     resumed = resume_run(connection, run.uuid)
     assert (resumed.error, resumed.finished_at) == (None, None)

@@ -120,4 +120,5 @@ def test_a_run_fails_if_its_data_has_changed(
     start_supervisor(replace(settings, data_dir=data))
 
     error = wait_for_state(connection, run, "failed").error
-    assert error is not None and "the data has changed since the run was created" in error
+    assert error is not None
+    assert "the data has changed since the run was created" in error

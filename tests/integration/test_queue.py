@@ -151,7 +151,8 @@ def test_a_batch_fails_after_three_dead_workers(
     def die() -> None:
         worker = uuid4()
         batch = claim_batch(connection, run.uuid, worker)
-        assert batch is not None and batch.index == 0
+        assert batch is not None
+        assert batch.index == 0
         assert return_dead_worker_batch(connection, run.uuid, worker, "was killed")
 
     die()

@@ -53,7 +53,7 @@ DEADLINE_SECONDS = 30.0
 def shipped_study(name: str, **changes: Any) -> OpenStudy:
     """Open a study of Core."""
     config = StudyConfiguration.from_yaml(load_yaml(STUDIES / name))
-    wealth = Money(Decimal("1000000"), Currency.EUR)
+    wealth = Money(Decimal(1000000), Currency.EUR)
     return open_study(StudyDefinition(replace(config, **changes), wealth), str(DATA_DIR))
 
 

@@ -48,7 +48,8 @@ def test_the_limit_itself_is_accepted_and_one_more_is_refused(
                 if not accepted:
                     error = response.json()["error"]
                     assert error["code"] == "too_many_configurations"
-                    assert f"{count:,}" in error["message"] and f"{limit:,}" in error["message"]
+                    assert f"{count:,}" in error["message"]
+                    assert f"{limit:,}" in error["message"]
     stored = connection.execute("SELECT count(*) FROM runs").fetchone()
     assert stored == (1,)
 

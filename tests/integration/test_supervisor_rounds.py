@@ -98,7 +98,8 @@ def test_a_worker_killed_after_its_run_was_resumed_does_not_keep_its_batch(
     (other,) = rounds.workers
     # The batch of a live worker is not returned.
     batch = claim_batch(connection, run.uuid, other)
-    assert batch is not None and batch.index == 0
+    assert batch is not None
+    assert batch.index == 0
     rounds.next()
     assert running_workers(connection, run) == [other]
 

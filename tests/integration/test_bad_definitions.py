@@ -159,4 +159,5 @@ def test_answers_never_plan_more_workers_than_the_setting(
             assert client.get(f"/runs/{created['uuid']}").json()["workers"] == expected
             assert client.get("/runs").json()["runs"][0]["workers"] == expected
     stored = connection.execute("SELECT max(workers) FROM runs").fetchone()
-    assert stored is not None and stored[0] > 3
+    assert stored is not None
+    assert stored[0] > 3

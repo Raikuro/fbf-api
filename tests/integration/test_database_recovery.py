@@ -83,7 +83,8 @@ def test_the_next_request_works_after_postgresql_cuts_the_connections(
             "SELECT count(pg_terminate_backend(pid, 5000)) FROM pg_stat_activity"
             " WHERE datname = current_database() AND pid <> pg_backend_pid()"
         ).fetchone()
-        assert cut is not None and cut[0] >= 4
+        assert cut is not None
+        assert cut[0] >= 4
         response = client.get("/health")
     assert response.status_code == 200, response.text
 

@@ -87,7 +87,7 @@ def test_a_missing_file_or_url_is_reported(tmp_path: Path) -> None:
     environment = _environment(tmp_path)
     with pytest.raises(SettingsError, match="FBF_API_DATABASE_URL is not set"):
         Settings.load(environment | {"FBF_API_DATABASE_URL": ""})
-    with pytest.raises(SettingsError, match="cannot read .*Set FBF_API_CONFIG"):
+    with pytest.raises(SettingsError, match=r"cannot read .*Set FBF_API_CONFIG"):
         Settings.load(environment | {"FBF_API_CONFIG": str(tmp_path / "missing.toml")})
 
 

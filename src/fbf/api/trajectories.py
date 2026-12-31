@@ -177,7 +177,7 @@ def _month(month: MonthlyResult) -> MonthTrajectory:
 
 def _portfolio_value(month: MonthlyResult) -> Decimal:
     prices = month.market_snapshot.index_levels
-    value = Decimal("0")
+    value = Decimal(0)
     for holding in month.portfolio.holdings:
         value += holding.units * prices[holding.asset_class]
     return value

@@ -58,7 +58,9 @@ def test_native_code_that_aborts_is_said_to_be_out_of_memory(
 
     error = wait_for_state(connection, run, "failed").error
     assert error is not None
-    assert "died 3 times" in error and "SIGABRT" in error and "runs out of memory" in error
+    assert "died 3 times" in error
+    assert "SIGABRT" in error
+    assert "runs out of memory" in error
     assert error.endswith("Its last message was: LLVM ERROR: out of memory")
 
 

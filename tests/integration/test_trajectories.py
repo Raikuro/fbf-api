@@ -45,7 +45,7 @@ def _saved_run(connection: psycopg.Connection, settings: Settings, study: OpenSt
 
 def _expected_month(month: MonthlyResult) -> dict[str, object]:
     prices = month.market_snapshot.index_levels
-    wealth = Decimal("0")
+    wealth = Decimal(0)
     for holding in month.portfolio.holdings:
         wealth += holding.units * prices[holding.asset_class]
     allocation = month.allocation
@@ -75,7 +75,8 @@ def test_trajectories_equal_cores_for_no_debt_and_with_debt(
     name: str,
 ) -> None:
     study = small_study(name, last=date(1929, 2, 1))
-    assert len(study.param_configs) > 1 and len(study.cohorts) == 3
+    assert len(study.param_configs) > 1
+    assert len(study.cohorts) == 3
     run = _saved_run(connection, settings, study)
     cores = run_trajectories(study, range(1, 3), 1)
     with _client(settings) as client:
