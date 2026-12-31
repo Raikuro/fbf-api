@@ -75,7 +75,7 @@ def test_an_odd_definition_is_refused(client: TestClient, text: str, status: int
 
 def test_a_study_without_an_executor_is_refused_before_it_is_stored(client: TestClient) -> None:
     for path in ("/estimates", "/runs"):
-        response = _post(client, path, _changed("debt_ltv_limit", "0.5"))
+        response = _post(client, path, _changed("withdrawal_policy_type", "Part49WithdrawalPolicy"))
         assert response.status_code == 422, response.text
         error = response.json()["error"]
         assert error["code"] == "definition_cannot_run"
