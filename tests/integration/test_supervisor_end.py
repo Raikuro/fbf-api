@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import signal
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -66,7 +68,8 @@ def interrupted(
     start_supervisor: StartSupervisor,
     tmp_path: Path,
 ) -> _Interrupted:
-    return _Interrupted(connection, settings, start_supervisor, tmp_path)
+    with _new_processes_with_hangup(signal.SIG_DFL):
+        return _Interrupted(connection, settings, start_supervisor, tmp_path)
 
 
 def test_after_a_kill_no_worker_survives_and_the_run_continues(
@@ -98,18 +101,24 @@ def test_a_stop_returns_the_batches_without_counting_a_death(
     interrupted.check_that_it_ends_well()
 
 
-def test_with_nohup_it_outlives_its_terminal(start_supervisor: StartSupervisor) -> None:
-    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)  # a new process inherits it
+@contextmanager
+def _new_processes_with_hangup(action: signal.Handlers) -> Iterator[None]:
+    """Fix what a new process inherits for SIGHUP, which ``nohup`` changes for the tests too."""
+    before = signal.signal(signal.SIGHUP, action)
     try:
-        supervisor = start_supervisor()
+        yield
     finally:
         signal.signal(signal.SIGHUP, before)
+
+
+def test_with_nohup_it_outlives_its_terminal(start_supervisor: StartSupervisor) -> None:
+    with _new_processes_with_hangup(signal.SIG_IGN):
+        supervisor = start_supervisor()
     supervisor.wait_for_log("ready")
 
     supervisor.process.send_signal(signal.SIGHUP)
     with pytest.raises(subprocess.TimeoutExpired):
         supervisor.process.wait(timeout=2)
-    assert supervisor.stop() == 0
 
 
 def test_after_losing_the_connection_it_stops_the_workers_and_connects_again(

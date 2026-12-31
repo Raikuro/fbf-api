@@ -20,7 +20,7 @@ from psycopg.conninfo import make_conninfo
 
 from fbf.api import app as app_module
 from fbf.api.app import create_app
-from fbf.api.database import connect
+from fbf.api.database import connect, take_supervisor_lock
 from fbf.api.queue import claim_batch, save_batch
 from fbf.api.runs import Run, get_run
 from fbf.api.settings import Settings
@@ -86,8 +86,11 @@ def test_health_says_whether_a_supervisor_is_running(
 
     assert not running()
     # The advisory locks of another database, or with another key, are not a supervisor.
-    with connect(settings.database_url) as other:
-        other.execute("SELECT pg_advisory_lock(1)")
+    with connect(settings.database_url) as same:
+        same.execute("SELECT pg_advisory_lock(1)")
+        assert not running()
+    with psycopg.connect(make_conninfo(settings.database_url, dbname="postgres")) as other:
+        assert take_supervisor_lock(other)
         assert not running()
 
     supervisor = start_supervisor()
