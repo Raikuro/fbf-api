@@ -14,6 +14,7 @@ same number. When it no longer applies, delete it. Git keeps the old text.
 | D007 | [At most 10,000 configurations](#d007-at-most-10000-configurations) |
 | D008 | [Settings in one file](#d008-settings-in-one-file) |
 | D009 | [The directory of the database](#d009-the-directory-of-the-database) |
+| D010 | [Only PostgreSQL in Docker](#d010-only-postgresql-in-docker) |
 
 ---
 
@@ -207,3 +208,35 @@ temperatures. The cost is small. The largest study, of 6,573,420 simulations, wa
 **Alternatives rejected:** The short form of a volume in `compose.yaml`, with one setting, because Docker then creates a
 missing directory: without the disk mounted, it would start an empty database on another one. The option that prevents it, in
 `compose.yaml` itself, makes Compose print a warning for whoever uses the volume.
+
+---
+
+## D010. Only PostgreSQL in Docker
+
+**Decision:** The server, the supervisor, and the clients run directly on the computer. `fbf-core` is a library, and has no image.
+
+**Why:** In a container, the same studies took 9 to 18 % longer, with equal results. Measured on 2026-12-31 with the same versions of
+Python and of the packages, and the database outside both. Seconds, mean of two runs, except the largest study with one worker, run once:
+
+| Study | Workers | Computer | Container | Processors in use | Memory of the workers and the supervisor, MiB |
+|---|---:|---:|---:|---:|---:|
+| `ern_grid`, 313,020 simulations | 1 | 20.6 | 24.0 | 0.96 and 0.96 | 174 and 171 |
+| | 16 | 4.1 | 4.5 | 12.8 and 13.0 | 1,847 and 1,806 |
+| `ern_success_grid_2016`, 6,573,420 simulations | 1 | 272.4 | 315.2 | 0.96 and 0.97 | 169 and 166 |
+| | 8 | 43.3 | 49.5 | 7.4 and 7.5 | 964 and 939 |
+| | 16 | 42.3 | 47.5 | 13.6 and 13.8 | 1,860 and 1,790 |
+
+With 8 workers, `ern_grid` took 3.8 and 4.4 seconds, once each. Compiling the kernels on the first run adds about half a second in both.
+
+The container does not lose processors. The cause is its Python: that of the official image is built for any x86-64 processor, and
+that of the system for x86-64-v3. The Python of the system inside a container is as fast as outside it, and that of the image takes 19 %
+longer for one batch. Turning off the filter of system calls changes nothing.
+
+**If this changes,** the image needs these:
+
+- `cpuset`, not `--cpus`. With `--cpus 4`, Python still counts 16 processors, and the service would start 16 workers.
+- `memory_limit_mb` in its settings: the default is half of the memory of the computer, not of the limit of the container.
+- `network_mode: host`, because the server listens only on 127.0.0.1 (D005).
+- `NUMBA_CACHE_DIR` in a volume, and a base image of Debian, because Numba has no packages for Alpine.
+
+The supervisor works as process 1, and ends in less than half a second with `docker stop`.

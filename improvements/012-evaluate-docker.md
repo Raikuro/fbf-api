@@ -1,6 +1,6 @@
 # 012 - Evaluate Running the Application in Docker
 
-- **Status:** approved
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-31
@@ -45,7 +45,11 @@ Also check:
 
 ## Acceptance criteria
 
-- [ ] `ern_grid` and the largest study are measured in both ways, with 1, 8, and 16 workers: time, processors in use, and memory
-- [ ] The first run after a start, which compiles or loads the kernels, is measured too
-- [ ] The results are equal
-- [ ] A decision says which parts run in Docker and why. If the loss is above 3 %, the cause is known
+- [x] `ern_grid` and the largest study are measured in both ways, with 1, 8, and 16 workers: time, processors in use, and memory
+- [x] The first run after a start, which compiles or loads the kernels, is measured too
+- [x] The results are equal
+- [x] A decision says which parts run in Docker and why. If the loss is above 3 %, the cause is known
+
+## Resolution
+
+Only PostgreSQL stays in Docker: D010.
