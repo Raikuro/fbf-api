@@ -6,7 +6,7 @@ stopping. It holds one current state, not a log: Git keeps earlier ones.
 - **Done last:** saved summaries, `DELETE /runs/{uuid}`, and the review of the architecture (cards 009 and 011). The schema
   has version 2, so a database of version 1 is refused.
 - **In progress:** nothing.
-- **Waiting for the owner:** approval of card 011.
+- **Waiting for the owner:** nothing.
 - **Next step:** card 009, approved. The order of work is in `../fbf-core/docs/ROADMAP.md`.
 
 ## Known test failures

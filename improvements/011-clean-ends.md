@@ -1,6 +1,6 @@
 # 011 - End the Supervisor and the Test Processes Cleanly
 
-- **Status:** proposed
+- **Status:** approved
 - **Version:** unassigned
 - **Priority:** low
 - **Created:** 2026-12-31
