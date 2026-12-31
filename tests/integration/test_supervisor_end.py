@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import signal
+import subprocess
 from pathlib import Path
 from uuid import uuid4
 
@@ -79,7 +80,7 @@ def test_after_a_kill_no_worker_survives_and_the_run_continues(
     interrupted.check_that_it_ends_well()
 
 
-@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
 def test_a_stop_returns_the_batches_without_counting_a_death(
     interrupted: _Interrupted,
     start_supervisor: StartSupervisor,
@@ -95,6 +96,20 @@ def test_a_stop_returns_the_batches_without_counting_a_death(
 
     start_supervisor(fault=interrupted.fault)
     interrupted.check_that_it_ends_well()
+
+
+def test_with_nohup_it_outlives_its_terminal(start_supervisor: StartSupervisor) -> None:
+    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)  # a new process inherits it
+    try:
+        supervisor = start_supervisor()
+    finally:
+        signal.signal(signal.SIGHUP, before)
+    supervisor.wait_for_log("ready")
+
+    supervisor.process.send_signal(signal.SIGHUP)
+    with pytest.raises(subprocess.TimeoutExpired):
+        supervisor.process.wait(timeout=2)
+    assert supervisor.stop() == 0
 
 
 def test_after_losing_the_connection_it_stops_the_workers_and_connects_again(

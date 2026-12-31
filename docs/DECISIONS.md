@@ -112,7 +112,8 @@ batches, and started without the compiled kernels (2026-12-29):
 With the default threads, `VmData` is about 550 MiB larger on a computer with 16 processors, because each
 thread reserves memory that it does not use. This is why a worker has one thread.
 
-**Limits:** Nothing starts the supervisor again if it dies. No result is lost, and the next start continues the runs. A
+**Limits:** Nothing starts the supervisor again if it dies. `/health` says that there is none, no result is lost, and the
+next start continues the runs. A
 worker that hangs keeps its run active until somebody cancels it.
 
 **Alternatives rejected:** Permanent workers shared by all runs, for the reason above. A time limit for a batch,

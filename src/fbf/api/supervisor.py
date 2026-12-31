@@ -33,7 +33,10 @@ from fbf.api.settings import Settings
 
 _POLL_SECONDS = 0.5
 _RECONNECT_SECONDS = 2.0
-_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGCHLD)
+_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGCHLD}
+# ``nohup`` ignores it, but a signal that is blocked and waited for would arrive anyway.
+if signal.getsignal(signal.SIGHUP) == signal.SIG_IGN:
+    _SIGNALS.remove(signal.SIGHUP)
 _CONNECTION_ERRORS = (psycopg.OperationalError, psycopg.InterfaceError)
 # Workers already share the processors, and each thread would reserve memory.
 _ONE_THREAD = dict.fromkeys(("NUMBA_NUM_THREADS", "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS"), "1")
@@ -58,7 +61,7 @@ class _Worker:
 
 
 def supervise(settings: Settings) -> None:
-    """Run the queued studies until SIGTERM or SIGINT.
+    """Run the queued studies until SIGTERM, SIGINT, or SIGHUP, which closing the terminal sends.
 
     Raises ``SupervisorRunning`` if there is another one. If the connection is lost later, stops the
     workers, because another supervisor could then take the lock, and connects again.

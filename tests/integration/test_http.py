@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import signal
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import date, datetime
@@ -19,10 +20,12 @@ from psycopg.conninfo import make_conninfo
 
 from fbf.api import app as app_module
 from fbf.api.app import create_app
+from fbf.api.database import connect
 from fbf.api.queue import claim_batch, save_batch
 from fbf.api.runs import Run, get_run
 from fbf.api.settings import Settings
-from tests.support import create_run, expected_outcomes, small_study
+from tests.conftest import StartSupervisor
+from tests.support import create_run, expected_outcomes, small_study, wait_until
 
 _BASE_URL = "http://127.0.0.1"
 
@@ -64,7 +67,7 @@ def test_health_reports_both_versions_and_503_without_database(settings: Setting
     with TestClient(create_app(settings), base_url=_BASE_URL) as client:
         response = client.get("/health")
     assert response.status_code == 200
-    assert set(response.json()) == {"version", "core_version"}
+    assert set(response.json()) == {"version", "core_version", "supervisor_running"}
     assert response.json()["core_version"]
 
     missing = replace(settings, database_url="postgresql://fbf:secret@127.0.0.1:1/fbf")
@@ -73,6 +76,25 @@ def test_health_reports_both_versions_and_503_without_database(settings: Setting
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "database_unavailable"
     assert "secret" not in response.text
+
+
+def test_health_says_whether_a_supervisor_is_running(
+    client: TestClient, settings: Settings, start_supervisor: StartSupervisor
+) -> None:
+    def running() -> bool:
+        return client.get("/health").json()["supervisor_running"] is True
+
+    assert not running()
+    # The advisory locks of another database, or with another key, are not a supervisor.
+    with connect(settings.database_url) as other:
+        other.execute("SELECT pg_advisory_lock(1)")
+        assert not running()
+
+    supervisor = start_supervisor()
+    supervisor.wait_for_log("ready")
+    assert running()
+    supervisor.stop(signal.SIGKILL)
+    wait_until(lambda: not running(), "the end of the lock")
 
 
 def test_estimates_stores_nothing_and_reports_plan(

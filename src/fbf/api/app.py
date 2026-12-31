@@ -48,7 +48,14 @@ from fbf.api.answers import (
     run_answer,
     trajectories_answer,
 )
-from fbf.api.database import SchemaError, create_pool, prepare_schema, redact, snapshot
+from fbf.api.database import (
+    SchemaError,
+    create_pool,
+    is_supervisor_running,
+    prepare_schema,
+    redact,
+    snapshot,
+)
 from fbf.api.middleware import LocalOnlyMiddleware
 from fbf.api.runs import (
     RunIncomplete,
@@ -295,9 +302,14 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/health")
     def health(request: Request) -> HealthAnswer:
+        """Versions, and whether a supervisor is running. Without one, no study advances."""
         with _database(request) as connection:
-            connection.execute("SELECT 1")
-        return {"version": __version__, "core_version": core_version}
+            supervisor_running = is_supervisor_running(connection)
+        return {
+            "version": __version__,
+            "core_version": core_version,
+            "supervisor_running": supervisor_running,
+        }
 
     @app.post("/estimates", openapi_extra=_DEFINITION_BODY)
     def estimate(text: Annotated[str, Depends(_definition_text)]) -> EstimateAnswer:

@@ -155,3 +155,15 @@ def take_supervisor_lock(connection: psycopg.Connection) -> bool:
     """Take the lock of the only supervisor, held until this connection closes."""
     row = connection.execute("SELECT pg_try_advisory_lock(%s)", [_SUPERVISOR_LOCK]).fetchone()
     return row == (True,)
+
+
+def is_supervisor_running(connection: psycopg.Connection) -> bool:
+    """Say whether some process holds the lock of the supervisor of this database."""
+    # PostgreSQL shows the key of an advisory lock in two halves of 32 bits.
+    row = connection.execute(
+        "SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND granted"
+        " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+        " AND classid = 0 AND objid = %s AND objsubid = 1)",
+        [_SUPERVISOR_LOCK],
+    ).fetchone()
+    return row == (True,)

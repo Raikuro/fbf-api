@@ -36,6 +36,7 @@ class ErrorAnswer(TypedDict):
 class HealthAnswer(TypedDict):
     version: str
     core_version: str
+    supervisor_running: bool
 
 
 class EstimateAnswer(TypedDict):

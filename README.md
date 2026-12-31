@@ -66,7 +66,8 @@ Start one supervisor to run the queued studies, and the server to answer HTTP:
 The server listens only on `127.0.0.1`, at `http://127.0.0.1:8765`, with its API documentation at
 `/docs`. It has no authentication and only accepts requests with a local `Host`. The server keeps
 working when PostgreSQL is stopped, and answers again when it returns. A study sent with no supervisor
-running stays `queued`.
+running stays `queued`, and `/health` says in `supervisor_running` whether there is one. Closing the terminal of the
+supervisor stops it, unless it was started with `nohup`.
 
 ## Example
 
