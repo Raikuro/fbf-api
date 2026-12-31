@@ -1,6 +1,6 @@
 # 013 - Choose the Disk of the Database
 
-- **Status:** approved
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-31
@@ -40,6 +40,10 @@ No backup: the project is small, the data is public, and the studies can be run 
 
 ## Acceptance criteria
 
-- [ ] The directory can be chosen, and the default does not change
-- [ ] The time of the largest study is measured on both disks
-- [ ] Starting without the disk mounted fails with a clear message
+- [x] The directory can be chosen, and the default does not change
+- [x] The time of the largest study is measured on both disks
+- [x] Starting without the disk mounted fails with a clear message
+
+## Resolution
+
+Done with `compose.directory.yaml`. The SATA SSD takes about 0.8 seconds more for the largest study. See D009.
