@@ -1,6 +1,11 @@
 # PostgreSQL for fbf-api. Only this computer can reach it.
 #   cp .env.example .env    then set the password
 #   docker compose up -d --wait
+# The data is in a volume of Docker. compose.directory.yaml puts it in a directory instead.
+
+# Without this, a directory set alone would be ignored.
+x-directory-needs-its-file: ${FBF_API_DB_DIRECTORY:+${COMPOSE_FILE:?set it too, as in .env.example}}
+
 services:
   database:
     image: postgres:18.7-alpine

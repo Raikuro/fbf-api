@@ -32,6 +32,10 @@ cp .env.example .env
 docker compose up -d --wait
 ```
 
+The data is in a volume of Docker. To keep it in a directory, for example on another disk, create the directory
+and set the two lines of `.env.example` for it before the first start. If the directory is missing, because its disk is
+not mounted, PostgreSQL does not start. So do not use the mount point itself, which exists without the disk. Changing the directory later does not move the data.
+
 Use that password in the database URL:
 
 ```bash

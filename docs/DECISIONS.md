@@ -13,6 +13,7 @@ same number. When it no longer applies, delete it. Git keeps the old text.
 | D006 | [A rate search is a study](#d006-a-rate-search-is-a-study) |
 | D007 | [At most 10,000 configurations](#d007-at-most-10000-configurations) |
 | D008 | [Settings in one file](#d008-settings-in-one-file) |
+| D009 | [The directory of the database](#d009-the-directory-of-the-database) |
 
 ---
 
@@ -183,3 +184,26 @@ file that Git keeps. A wrong name would otherwise leave a default in use without
 
 **Alternative rejected:** Environment variables for the other settings too, because two places for the same
 value need an order between them.
+
+---
+
+## D009. The Directory of the Database
+
+**Decision:** PostgreSQL keeps its data in a volume of Docker, unless `.env` sets a directory and adds `compose.directory.yaml`.
+PostgreSQL does not start if that directory is missing. There is no backup: the data is public, and the studies can be run
+again.
+
+**Why:** The owner prefers the SATA SSD of the computer to its NVMe, which showed errors in the kernel log and high
+temperatures. The cost is small. The largest study, of 6,573,420 simulations, was run twice on each disk with 8 workers, on
+2026-12-31, from sending it until it was completed:
+
+| | NVMe | SATA SSD |
+|---|---:|---:|
+| Time of the run | 42.6 and 42.1 s | 43.5 and 42.9 s |
+| Waiting for the disk, added over all the workers | 1.5 and 1.5 s | 3.7 and 3.2 s |
+
+**Limit:** The mount point of a disk exists without the disk, so the directory must be inside it.
+
+**Alternatives rejected:** The short form of a volume in `compose.yaml`, with one setting, because Docker then creates a
+missing directory: without the disk mounted, it would start an empty database on another one. The option that prevents it, in
+`compose.yaml` itself, makes Compose print a warning for whoever uses the volume.
