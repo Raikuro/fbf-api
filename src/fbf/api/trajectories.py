@@ -10,12 +10,10 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from decimal import Decimal
 from uuid import UUID
 
 import psycopg
 from fbf.core import run_trajectories
-from fbf.core.domain import Allocation
 from fbf.core.execution import MonthlyResult
 
 from fbf.api.answers import CohortAnswer, MonthAnswer, outcome_fields
@@ -142,30 +140,13 @@ def _calculate(
 def _month(month: MonthlyResult) -> MonthAnswer:
     debt = month.debt_snapshot
     withdrawal = month.withdrawal_decision
-    equity_weight = _equity_weight(month.allocation)
+    equity_weight = month.equity_weight
     return {
         "date": month.date.isoformat(),
-        "wealth": str(_portfolio_value(month)),
+        "wealth": str(month.portfolio_value),
         "withdrawal": None if withdrawal is None else str(withdrawal.nominal_amount.amount),
         "drawdown": month.drawdown,
         "equity_weight": None if equity_weight is None else str(equity_weight),
         "loan": None if debt is None else str(debt.loan_balance),
         "net_worth": None if debt is None else str(debt.net_worth),
     }
-
-
-def _portfolio_value(month: MonthlyResult) -> Decimal:
-    prices = month.market_snapshot.index_levels
-    value = Decimal(0)
-    for holding in month.portfolio.holdings:
-        value += holding.units * prices[holding.asset_class]
-    return value
-
-
-def _equity_weight(allocation: Allocation | None) -> Decimal | None:
-    if allocation is None:
-        return None
-    for asset_class, weight in allocation.weights.items():
-        if asset_class.id == "equity":
-            return weight
-    return None
