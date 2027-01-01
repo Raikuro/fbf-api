@@ -86,7 +86,7 @@ the results of both. After such a change, run the study again instead of resumin
 
 **Decision:** One permanent supervisor starts the workers. A worker is a process that runs many batches
 of a single run and ends when none is left. Runs are served in order of arrival: a later run gets
-workers only when the earlier ones have no batch waiting. The number of workers follows from the memory
+workers only when the earlier ones that are not paused have no batch waiting. The number of workers follows from the memory
 estimate of the run, the memory limit of the service, and the cores (D011).
 
 Each worker has a hard memory limit, which is its estimate, applied to its private memory with
@@ -155,8 +155,9 @@ same computer could, and those checks stop it.
 
 ## D006. A Rate Search Is a Study
 
-**Decision:** To search for a withdrawal rate, a client sends a study with a grid of rates, from 0 to 10 % in
-steps of 0.001. When the run is completed, `/runs/{uuid}/highest-rates` gives the highest rate for which it and
+**Decision:** To search for a withdrawal rate, the study runs a grid of rates, from 0 to 10 % in
+steps of 0.001. A client asks for the grid with `search_rates` in `POST /definitions`, and sends the definition that it
+gets. When the run is completed, `/runs/{uuid}/highest-rates` gives the highest rate for which it and
 every lower one reach a target. Core calculates it, and D048 of `fbf-core` has the reasons and the measurements.
 
 **Why:** A study already has a definition, an estimate, a queue, pause, and resume. One run answers any target.
@@ -167,8 +168,8 @@ every lower one reach a target. Core calculates it, and D048 of `fbf-core` has t
 
 ## D007. At Most 10,000 Configurations
 
-**Decision:** A study with more configurations than `max_configurations` is refused with 422 before they are
-built. The default is 10,000, which the owner chose. A configuration is one combination of the parameters;
+**Decision:** A study with more configurations than `max_configurations` is refused with 422 by `/estimates` and `/runs`,
+before they are built. `/definitions` only counts them. The default is 10,000, which the owner chose. A configuration is one combination of the parameters;
 cohorts and simulations are not limited. Core also limits the size of the texts in a configuration. A run that was accepted is not checked again.
 
 **Why:** Core builds every configuration to open a study, so a mistake could use all the memory: 11 million,
@@ -274,7 +275,7 @@ with 8.
 
 **Decision:** `/runs/{uuid}/summary.csv` and `/runs/{uuid}/outcomes.csv` give a completed run as CSV, and the clients save
 those bytes. The simulations are read a page at a time, from one snapshot, and sent in chunks. A body that cannot be sent
-whole ends without its last chunk. At most 4 answers of `outcomes.csv` are sent at once, and one more gets 503 with
+whole ends without its last chunk. At most 4 answers of `outcomes.csv` are sent at once by one server, and one more gets 503 with
 `Retry-After`.
 
 **Why:** With one writer, both clients give the same file. A run can have millions of simulations, which do not fit in
@@ -309,7 +310,8 @@ group is asked, which needs the data and the version of Core with which the run 
 **Decision:** The clients do not interpret studies. They turn a study file into JSON and send it to
 `POST /definitions`, which gives back the definition that `/estimates` and `/runs` take, and the study as
 Core understood it. `GET /runs/{uuid}/study` gives the study of a run. The decimal settings of Core are
-texts in these answers, as money is in the others ([README](../README.md#studies)). The rates of a search are defined here, once.
+texts in these answers, as money is in the others ([README](../README.md#studies)). Only the service has the list
+of the rates of a search ([D006](#d006-a-rate-search-is-a-study)).
 
 **Why:** A client with its own Core could read a study differently from the Core that runs it, and had to
 install NumPy and Numba, which it did not use. A client needs what Core understood before it runs
