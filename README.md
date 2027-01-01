@@ -77,26 +77,50 @@ working when PostgreSQL is stopped, and answers again when it returns. A study s
 running stays `queued`, and `/health` says in `supervisor_running` whether there is one. Closing the terminal of the
 supervisor stops it, unless it was started with `nohup`.
 
+## Studies
+
+A client reads its study file and sends the content as JSON to `POST /definitions`, with dates as ISO
+text. It needs neither the database nor the data files:
+
+| Field of the body | Default | Meaning |
+|---|---|---|
+| `study` | required | The content of a study file. Numbers are numbers or text |
+| `initial_wealth` | `"1000000"` | Starting capital in EUR, as text |
+| `search_rates` | `false` | Replace the withdrawal rates by 0 to 10 % in steps of 0.001, to find the highest safe one. A study with `experiments` is refused |
+
+The answer has `definition`, the text that `/estimates` and `/runs` take as it is; its `definition_hash`;
+`study_name`; `configurations`, their number; and `study`, the study as Core understood it, with its
+defaults written. In `study`, each decimal setting of Core is a text without exponent, such as `"0.04"`,
+so that no digit is lost, and each date is an ISO text. A client can show them, write them in a YAML study
+file, and send them back: the study reads the same, with the same hash. The values of
+`allocation_policy.configurations` keep the type that they were sent with.
+
+A study that Core refuses gets 400 with the code `invalid_definition` and the words of Core. The limit of
+configurations is checked by `/estimates` and `/runs`, not here.
+
+`GET /runs/{uuid}/study` gives `study` and `initial_wealth` of a run in the same form. It answers 409 with
+the code `study_unreadable` if the installed Core cannot read its definition. A definition that a client
+did not get from `/definitions` may have settings that a study file cannot express: compare the hashes.
+
 ## Example
 
-Make the study definition text with Core from a YAML study. Reading YAML needs PyYAML, which the
-service does not:
+Read a YAML study. Reading YAML needs PyYAML, which the service does not:
 
 ```bash
 .venv/bin/pip install pyyaml
 .venv/bin/python - <<'PY'
-from decimal import Decimal
+import json
+from datetime import date
 from pathlib import Path
 import yaml
-from fbf.core import StudyConfiguration, StudyDefinition
-from fbf.core.domain import Currency, Money
 
-config = StudyConfiguration.from_mapping(
-    yaml.safe_load(Path("../fbf-core/examples/studies/ern_part49.yaml").read_text())
-)
-definition = StudyDefinition(config, Money(Decimal("1000000"), Currency.EUR))
-Path("study.json").write_text(definition.to_text(), encoding="utf-8")
+study = yaml.safe_load(Path("../fbf-core/examples/studies/ern_part49.yaml").read_text())
+Path("request.json").write_text(json.dumps({"study": study}, default=date.isoformat))
 PY
+
+curl -sS -X POST -H 'Content-Type: application/json' --data-binary @request.json \
+  http://127.0.0.1:8765/definitions |
+  python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin)["definition"])' > study.json
 ```
 
 Send it, read the run, wait until it completes, and read its results, outcomes, and one trajectory:

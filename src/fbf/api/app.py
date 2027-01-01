@@ -30,12 +30,14 @@ from fbf.core import (
     split_cohorts,
 )
 from psycopg_pool import PoolClosed, PoolTimeout
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.types import Receive, Scope, Send
 
 from fbf.api import __version__
 from fbf.api.answers import (
+    DefinitionAnswer,
     EstimateAnswer,
     HealthAnswer,
     HighestRatesAnswer,
@@ -43,6 +45,7 @@ from fbf.api.answers import (
     ResultsAnswer,
     RunAnswer,
     RunPageAnswer,
+    RunStudyAnswer,
     TrajectoriesAnswer,
     error_answer,
     highest_rates_answer,
@@ -59,6 +62,7 @@ from fbf.api.database import (
     redact,
     snapshot,
 )
+from fbf.api.definitions import SearchWithExperiments, definition_text, study_mapping
 from fbf.api.exports import (
     ConfigurationNotFound,
     ExportsBusy,
@@ -151,6 +155,18 @@ class _GeneratorResponse(StreamingResponse):
             await super().__call__(scope, receive, send)
         finally:
             await run_in_threadpool(self._generator.close)
+
+
+class DefinitionRequest(BaseModel):
+    """The body of ``POST /definitions``."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    study: dict[str, Any] = Field(description="The content of a study file, with ISO dates")
+    initial_wealth: str = Field(default="1000000", description="Starting capital, in EUR")
+    search_rates: bool = Field(
+        default=False, description="Replace the withdrawal rates by 0 to 10 % in steps of 0.001"
+    )
 
 
 class ApiError(Exception):
@@ -368,6 +384,30 @@ def create_app(settings: Settings) -> FastAPI:
             "supervisor_running": supervisor_running,
         }
 
+    @app.post("/definitions")
+    def create_definition_route(body: DefinitionRequest) -> DefinitionAnswer:
+        """Read a study, and give its definition and what Core understood of it.
+
+        It needs neither the database nor the data files, and the limit of configurations is
+        checked only when the definition is sent to `/estimates` or `/runs`.
+        """
+        try:
+            text = definition_text(body.study, body.initial_wealth, body.search_rates)
+        except SearchWithExperiments as error:
+            raise ApiError(400, "search_with_experiments", str(error)) from error
+        except _DEFINITION_ERRORS as error:
+            # The message can quote a text of the study that has no UTF-8 form.
+            message = str(error).encode(errors="backslashreplace").decode()
+            raise ApiError(400, "invalid_definition", message) from error
+        definition = _parse_definition(text)
+        return {
+            "definition": text,
+            "definition_hash": definition.definition_hash,
+            "study_name": definition.config.name,
+            "configurations": count_configurations(definition.config),
+            "study": study_mapping(definition),
+        }
+
     @app.post("/estimates", openapi_extra=_DEFINITION_BODY)
     def estimate(text: Annotated[str, Depends(_definition_text)]) -> EstimateAnswer:
         study = _open_definition(text, settings)
@@ -450,6 +490,25 @@ def create_app(settings: Settings) -> FastAPI:
         with _database(request) as connection:
             text = get_definition_text(connection, uuid)
         return Response(content=text, media_type="application/json")
+
+    @app.get("/runs/{uuid}/study")
+    def get_study_route(request: Request, uuid: UUID) -> RunStudyAnswer:
+        """The study and the capital of a run, as `POST /definitions` takes them."""
+        with _database(request) as connection:
+            text = get_definition_text(connection, uuid)
+        try:
+            definition = StudyDefinition.from_text(text)
+            study = study_mapping(definition)
+        except _DEFINITION_ERRORS as error:
+            raise ApiError(
+                409,
+                "study_unreadable",
+                f"the installed fbf-core cannot read the study of this run: {error}",
+            ) from error
+        return {
+            "study": study,
+            "initial_wealth": format(definition.initial_wealth.amount, "f"),
+        }
 
     @app.get("/runs/{uuid}/results")
     def get_results_route(

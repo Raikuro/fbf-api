@@ -13,7 +13,7 @@ from fbf.api.answers import error_answer
 from fbf.api.database import redact
 
 _MAX_BODY_BYTES = 1024 * 1024
-_BODY_ROUTES = frozenset({"/estimates", "/runs"})
+_BODY_ROUTES = frozenset({"/definitions", "/estimates", "/runs"})
 _LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost"})
 
 _log = logging.getLogger("fbf.api.middleware")

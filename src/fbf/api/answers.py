@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal
-from typing import TypedDict
+from typing import Any, TypedDict
 
 from fbf.core import HighestRate, UnitOutcome
 from fbf.core.domain import Currency, Money
@@ -36,6 +36,19 @@ class HealthAnswer(TypedDict):
     version: str
     core_version: str
     supervisor_running: bool
+
+
+class DefinitionAnswer(TypedDict):
+    definition: str
+    definition_hash: str
+    study_name: str
+    configurations: int
+    study: dict[str, Any]
+
+
+class RunStudyAnswer(TypedDict):
+    study: dict[str, Any]
+    initial_wealth: str
 
 
 class EstimateAnswer(TypedDict):
