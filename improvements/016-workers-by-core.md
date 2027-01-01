@@ -1,6 +1,6 @@
 # 016 - One Worker for Each Core, Not for Each Thread
 
-- **Status:** proposed
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-31
@@ -28,5 +28,5 @@ themselves, or the database.
 
 ## Acceptance criteria
 
-- [ ] The largest study does not take more than 3 % longer with the new default
-- [ ] The default is right with a limited set of processors
+- [x] The largest study does not take more than 3 % longer with the new default
+- [x] The default is right with a limited set of processors
