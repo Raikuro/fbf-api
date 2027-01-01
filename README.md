@@ -1,5 +1,8 @@
 # FBF API
 
+> **This repository has moved.** The service is now in the folder
+> [`api`](https://github.com/Raikuro/fbf-core/tree/main/api) of `fbf-core`, with all its history. Nothing changes here any more.
+
 Service that runs the studies of the FIRE Backtesting Framework in the background and stores their
 results in PostgreSQL. A study is a set of retirement simulations.
 
