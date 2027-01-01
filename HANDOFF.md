@@ -3,10 +3,11 @@
 Where things stand now. The coordinator rewrites this file at the end of each block and always before
 stopping. It holds one current state, not a log: Git keeps earlier ones.
 
-- **Done last:** the directory of the database can be chosen (D009), and only PostgreSQL runs in Docker (D010).
+- **Done last:** every statement of the documents was checked (card 055 of `fbf-core`), and the service reads the studies for
+  its clients (D014).
 - **In progress:** nothing.
-- **Waiting for the owner:** cards 014, 015, and 016.
-- **Next step:** what the owner chooses. The order of work of the repositories is in
+- **Waiting for the owner:** nothing. Whether to join this repository with `fbf-core` is in the handoff of `fbf-core`.
+- **Next step:** nothing approved. The order of work of the repositories is in
   `../fbf-core/docs/ROADMAP.md`.
 
 ## Known test failures
