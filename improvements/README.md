@@ -8,6 +8,6 @@ approves it. Delete a card once it is `done` or `discarded`; Git keeps its text.
 
 | Card | Status | Priority |
 |---|---|---|
-| [014 - Clients without Core](014-clients-without-core.md) | approved | medium |
+| [014 - Clients without Core](014-clients-without-core.md) | in progress | medium |
 
 The next number is 017.

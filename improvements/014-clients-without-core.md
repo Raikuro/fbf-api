@@ -1,6 +1,6 @@
 # 014 - Clients Without Core
 
-- **Status:** approved
+- **Status:** in progress
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-31
@@ -17,13 +17,13 @@ and Numba, which it does not use.
 
 ## Proposal
 
-1. `POST /runs` and `POST /estimates` accept the content of a study as JSON, with the capital, and `/estimates` returns its
-   definition and the number of configurations. The form of the UI needs nothing else from Core: it already applies the edits itself.
-2. A route that compares the configurations of a run, for `fbf compare`.
-3. The 101 rates of a search are in `optimize_command.py:16` of the CLI and `optimization_service.py:135-137` of the UI: the service gives them.
-4. The clients read the YAML, send it, and no longer install Core.
-5. Then `fbf-api` is the only user of Core, and both can share one repository with two packages, so that one change does not need
-   two repositories. The tests of Core still run without Docker.
+1. `POST /definitions` reads the content of a study as JSON, with the capital, and returns its definition, its hash, the number of
+   configurations, and the study with its defaults written. It can put the rates of a search, which today are in both clients.
+   `/runs` and `/estimates` stay as they are. `GET /runs/{uuid}/study` gives the study of a run, for the exported YAML.
+2. `fbf compare` orders the figures that the service gives, without the comparator of Core, which then has no use.
+3. The clients read the YAML, send it, and no longer install Core. The UI shows the version of Core of the service.
+4. Then `fbf-api` is the only user of Core, and both can share one repository with two packages, so that one change does not need
+   two repositories. The tests of Core still run without Docker. It changes the repositories in GitHub: ask the owner before.
 
 ## Risks
 
