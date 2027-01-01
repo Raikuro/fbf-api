@@ -116,6 +116,16 @@ curl -sS "http://127.0.0.1:8765/runs/$uuid/outcomes?limit=5"
 curl -sS "http://127.0.0.1:8765/runs/$uuid/trajectories?configuration_index=0&first_cohort=0&cohorts=1"
 ```
 
+Save the figures of each configuration, and every simulation, as CSV. Both take `configuration_index` to have only
+one configuration:
+
+```bash
+curl -sSf -o summary.csv "http://127.0.0.1:8765/runs/$uuid/summary.csv"
+curl -sSf -o outcomes.csv "http://127.0.0.1:8765/runs/$uuid/outcomes.csv"
+```
+
+A file is whole only if `curl` ends without an error.
+
 Delete a run that has ended, with all its results. It cannot be undone:
 
 ```bash

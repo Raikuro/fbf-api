@@ -6,17 +6,18 @@ import json
 import logging
 import re
 import threading
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Generator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from decimal import Decimal
 from functools import partial
+from itertools import chain
 from typing import Annotated, Any
 from uuid import UUID
 
 import psycopg
 from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fbf.core import (
     CoreError,
     OpenStudy,
@@ -29,7 +30,9 @@ from fbf.core import (
     split_cohorts,
 )
 from psycopg_pool import PoolClosed, PoolTimeout
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
+from starlette.types import Receive, Scope, Send
 
 from fbf.api import __version__
 from fbf.api.answers import (
@@ -55,6 +58,12 @@ from fbf.api.database import (
     prepare_schema,
     redact,
     snapshot,
+)
+from fbf.api.exports import (
+    ConfigurationNotFound,
+    ExportsBusy,
+    outcomes_csv,
+    summary_csv,
 )
 from fbf.api.middleware import LocalOnlyMiddleware
 from fbf.api.runs import (
@@ -110,7 +119,28 @@ _DEFINITION_BODY: dict[str, Any] = {
     }
 }
 
+_CSV = "text/csv; charset=utf-8"
+_CSV_ANSWER: dict[int | str, dict[str, Any]] = {200: {"content": {"text/csv": {}}}}
+
 _log = logging.getLogger("fbf.api.app")
+
+
+class _GeneratorResponse(StreamingResponse):
+    """Send what was already read of a generator and then the rest, and close it at the end.
+
+    Closing it gives back its database connection at once, also when the client goes away. A
+    generator that fails leaves the body without its end, so the client sees that it is cut.
+    """
+
+    def __init__(self, first: bytes, rest: Generator[bytes], media_type: str) -> None:
+        super().__init__(chain((first,), rest), media_type=media_type)
+        self._generator = rest
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await run_in_threadpool(self._generator.close)
 
 
 class ApiError(Exception):
@@ -282,8 +312,13 @@ def create_app(settings: Settings) -> FastAPI:
     async def trajectory_out_of_range(_: Request, error: TrajectoryOutOfRange) -> JSONResponse:
         return _error_response(422, "validation_error", str(error))
 
+    @app.exception_handler(ConfigurationNotFound)
+    async def configuration_not_found(_: Request, error: ConfigurationNotFound) -> JSONResponse:
+        return _error_response(422, "validation_error", str(error))
+
+    @app.exception_handler(ExportsBusy)
     @app.exception_handler(TrajectoriesBusy)
-    async def trajectories_busy(_: Request, error: TrajectoriesBusy) -> JSONResponse:
+    async def busy(_: Request, error: Exception) -> JSONResponse:
         headers = {"Retry-After": str(_RETRY_AFTER_SECONDS)}
         return _error_response(503, "busy", str(error), headers)
 
@@ -419,8 +454,8 @@ def create_app(settings: Settings) -> FastAPI:
         with _database(request) as connection:
             store_summary(connection, uuid)
             with snapshot(connection):
-                rates = find_highest_rates(connection, uuid, target)
-        return highest_rates_answer(target, rates)
+                rates, successes, cohorts = find_highest_rates(connection, uuid, target)
+        return highest_rates_answer(target, rates, successes, cohorts)
 
     @app.get("/runs/{uuid}/outcomes")
     def get_outcomes_route(
@@ -459,6 +494,32 @@ def create_app(settings: Settings) -> FastAPI:
             ],
             "next": next_value,
         }
+
+    @app.get("/runs/{uuid}/summary.csv", response_class=Response, responses=_CSV_ANSWER)
+    def get_summary_csv_route(
+        request: Request,
+        uuid: UUID,
+        configuration_index: Annotated[int | None, Query(ge=0, lt=2**31)] = None,
+    ) -> Response:
+        """The figures of each configuration of a completed run, one line for each."""
+        with _database(request) as connection:
+            content = summary_csv(connection, uuid, configuration_index)
+        return Response(content, media_type=_CSV)
+
+    @app.get("/runs/{uuid}/outcomes.csv", response_class=Response, responses=_CSV_ANSWER)
+    def get_outcomes_csv_route(
+        request: Request,
+        uuid: UUID,
+        configuration_index: Annotated[int | None, Query(ge=0, lt=2**31)] = None,
+    ) -> Response:
+        """Every simulation of a completed run, by configuration and cohort, one line for each.
+
+        The body is sent while it is read, in chunks. If it cannot be sent whole, it ends without
+        its last chunk, which HTTP clients report as an error.
+        """
+        chunks = outcomes_csv(partial(_database, request), uuid, configuration_index)
+        # The first one is read here, so that a refusal has its own status.
+        return _GeneratorResponse(next(chunks), chunks, _CSV)
 
     # The answer is only described by its model: checking megabytes against it would be slow.
     @app.get(

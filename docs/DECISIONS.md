@@ -15,6 +15,7 @@ same number. When it no longer applies, delete it. Git keeps the old text.
 | D008 | [Settings in one file](#d008-settings-in-one-file) |
 | D009 | [The directory of the database](#d009-the-directory-of-the-database) |
 | D010 | [Only PostgreSQL in Docker](#d010-only-postgresql-in-docker) |
+| D011 | [The service writes the CSV](#d011-the-service-writes-the-csv) |
 
 ---
 
@@ -240,3 +241,18 @@ longer for one batch. Turning off the filter of system calls changes nothing.
 - `NUMBA_CACHE_DIR` in a volume, and a base image of Debian, because Numba has no packages for Alpine.
 
 The supervisor works as process 1, and ends in less than half a second with `docker stop`.
+
+---
+
+## D011. The Service Writes the CSV
+
+**Decision:** `/runs/{uuid}/summary.csv` and `/runs/{uuid}/outcomes.csv` give a completed run as CSV, and the clients save
+those bytes. The simulations are read a page at a time, from one snapshot, and sent in chunks. A body that cannot be sent
+whole ends without its last chunk. At most 4 of these answers are sent at once, and one more gets 503 with `Retry-After`.
+
+**Why:** With one writer, both clients give the same file. A run can have millions of simulations, which do not fit in
+memory. The snapshot and its connection of the pool, of 10, are taken until the client has received the body, so without
+a limit slow clients could leave none for the other requests. A run deleted while it is sent gives the whole file.
+
+**Alternatives rejected:** A connection for each page, because the pages could then come from different states. A file in
+the server that is downloaded when it is ready, because it would have to be kept and removed.

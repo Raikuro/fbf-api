@@ -5,23 +5,22 @@ Money and other Decimals are strings. Times are ISO 8601 with a time zone.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from typing import TypedDict
 
-from fbf.core import UnitOutcome
+from fbf.core import HighestRate, UnitOutcome
 from fbf.core.domain import Currency, Money
 
 from fbf.api.runs import (
     ConfigurationSummary,
     ParameterValue,
     Run,
-    RunHighestRate,
     RunState,
     RunSummary,
+    parameter_value,
 )
-from fbf.api.trajectories import CohortTrajectory
 
 
 class ErrorDetail(TypedDict):
@@ -219,62 +218,47 @@ def results_answer(
     return {"complete": summary.complete, "configurations": items}
 
 
-def highest_rates_answer(target: Decimal, rates: tuple[RunHighestRate, ...]) -> HighestRatesAnswer:
+def highest_rates_answer(
+    target: Decimal, rates: tuple[HighestRate, ...], successes: Sequence[int], cohorts: int
+) -> HighestRatesAnswer:
+    """``successes`` are those of each configuration, out of ``cohorts`` simulations."""
     return {
         "target": str(target),
         "rates": [
             {
-                "parameters": dict(item.parameters),
-                "withdrawal_rate": _optional_text(item.withdrawal_rate),
-                "next_rate": _optional_text(item.next_rate),
-                "configuration_index": item.configuration_index,
-                "simulations": item.simulations,
-                "successes": item.successes,
+                "parameters": {
+                    name: parameter_value(value) for name, value in found.parameters.items()
+                },
+                "withdrawal_rate": _optional_text(found.withdrawal_rate),
+                "next_rate": _optional_text(found.next_rate),
+                "configuration_index": found.configuration_index,
+                "simulations": cohorts,
+                "successes": (
+                    None
+                    if found.configuration_index is None
+                    else successes[found.configuration_index]
+                ),
             }
-            for item in rates
+            for found in rates
         ],
     }
 
 
 def outcome_answer(outcome: UnitOutcome, cohort_date: date) -> OutcomeAnswer:
-    return {**_outcome_fields(outcome), "cohort_date": cohort_date.isoformat()}
+    return {**outcome_fields(outcome), "cohort_date": cohort_date.isoformat()}
 
 
 def trajectories_answer(
-    configuration_index: int,
-    first_cohort: int,
-    trajectories: tuple[CohortTrajectory, ...],
+    configuration_index: int, first_cohort: int, cohorts: list[CohortAnswer]
 ) -> TrajectoriesAnswer:
     return {
         "configuration_index": configuration_index,
         "first_cohort": first_cohort,
-        "cohorts": [_cohort_answer(item) for item in trajectories],
+        "cohorts": cohorts,
     }
 
 
-def _cohort_answer(trajectory: CohortTrajectory) -> CohortAnswer:
-    return {
-        "cohort_index": trajectory.cohort_index,
-        "cohort_date": trajectory.cohort_date.isoformat(),
-        "outcome": _outcome_fields(trajectory.outcome),
-        "months": [
-            {
-                "date": month.date.isoformat(),
-                "wealth": str(month.wealth),
-                "withdrawal": None if month.withdrawal is None else str(month.withdrawal),
-                "drawdown": month.drawdown,
-                "equity_weight": (
-                    None if month.equity_weight is None else str(month.equity_weight)
-                ),
-                "loan": None if month.loan is None else str(month.loan),
-                "net_worth": None if month.net_worth is None else str(month.net_worth),
-            }
-            for month in trajectory.months
-        ],
-    }
-
-
-def _outcome_fields(outcome: UnitOutcome) -> OutcomeFields:
+def outcome_fields(outcome: UnitOutcome) -> OutcomeFields:
     return {
         "configuration_index": outcome.configuration_index,
         "cohort_index": outcome.cohort_index,

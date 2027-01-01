@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 from fbf.core import (
+    HighestRate,
     MemoryEstimate,
     OpenStudy,
     StudyDefinition,
@@ -44,8 +45,8 @@ _LAST_CONFIGURATION = 2**31 - 1  # the largest integer of the column
 class RunIncomplete(Exception):
     """The answer needs every result of a run that has not completed."""
 
-    def __init__(self, uuid: UUID, state: str) -> None:
-        super().__init__(f"run {uuid} is {state}, and its rates are known when it is completed")
+    def __init__(self, uuid: UUID, state: str, what: str = "its rates are known") -> None:
+        super().__init__(f"run {uuid} is {state}, and {what} when it is completed")
 
 
 class RunNotFound(Exception):
@@ -106,21 +107,6 @@ class ConfigurationSummary:
 
 
 @dataclass(frozen=True, slots=True)
-class RunHighestRate:
-    """Highest rate that reaches a target, for one combination of the other parameters.
-
-    ``successes`` are those of that rate, out of ``simulations``.
-    """
-
-    parameters: Mapping[str, ParameterValue]
-    withdrawal_rate: Decimal | None
-    next_rate: Decimal | None
-    configuration_index: int | None
-    simulations: int
-    successes: int | None
-
-
-@dataclass(frozen=True, slots=True)
 class RunSummary:
     """Results of a run by configuration. While ``complete`` is false, they lack simulations.
 
@@ -143,7 +129,7 @@ def create_run(connection: psycopg.Connection, study: OpenStudy, settings: Setti
     batches = split_cohorts(study, max_units=plan.max_units)
     definition, provenance, uuid = study.definition, study.provenance, uuid4()
     configurations = [
-        {name: _parameter(value) for name, value in configuration.items()}
+        {name: parameter_value(value) for name, value in configuration.items()}
         for configuration in study.param_configs
     ]
     with connection.transaction():
@@ -186,7 +172,7 @@ def create_run(connection: psycopg.Connection, study: OpenStudy, settings: Setti
         return get_run(connection, uuid)
 
 
-def _parameter(value: object) -> ParameterValue:
+def parameter_value(value: object) -> ParameterValue:
     """Return a value for JSON. Core turns the decimals of the study into floats, and the text of
     those floats is the original decimal."""
     if isinstance(value, float):
@@ -487,8 +473,11 @@ def summarize_results(connection: psycopg.Connection, uuid: UUID) -> RunSummary:
 
 def find_highest_rates(
     connection: psycopg.Connection, uuid: UUID, target: Decimal
-) -> tuple[RunHighestRate, ...]:
-    """Return the highest withdrawal rates of a completed run that reach a target (D006)."""
+) -> tuple[tuple[HighestRate, ...], list[int], int]:
+    """Return the highest withdrawal rates of a completed run that reach a target (D006).
+
+    With them go the successes of each configuration, and the simulations of each one.
+    """
     run = get_run(connection, uuid)
     if run.state != "completed":
         raise RunIncomplete(uuid, run.state)
@@ -497,19 +486,8 @@ def find_highest_rates(
     successes = [0] * len(configurations)
     for item in summarize_results(connection, uuid).configurations:
         successes[item.configuration_index] = item.successes
-    return tuple(
-        RunHighestRate(
-            parameters={name: _parameter(value) for name, value in found.parameters.items()},
-            withdrawal_rate=found.withdrawal_rate,
-            next_rate=found.next_rate,
-            configuration_index=found.configuration_index,
-            simulations=cohorts,
-            successes=(
-                None if found.configuration_index is None else successes[found.configuration_index]
-            ),
-        )
-        for found in highest_withdrawal_rates(configurations, successes, cohorts, target)
-    )
+    found = highest_withdrawal_rates(configurations, successes, cohorts, target)
+    return found, successes, cohorts
 
 
 def list_outcomes(

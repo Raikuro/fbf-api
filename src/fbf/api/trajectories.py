@@ -10,16 +10,15 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
-from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
 import psycopg
-from fbf.core import UnitOutcome, run_trajectories
+from fbf.core import run_trajectories
 from fbf.core.domain import Allocation
 from fbf.core.execution import MonthlyResult
 
+from fbf.api.answers import CohortAnswer, MonthAnswer, outcome_fields
 from fbf.api.database import snapshot
 from fbf.api.runs import get_cohorts, list_outcomes, open_run_study
 from fbf.api.settings import Settings
@@ -62,36 +61,13 @@ class TrajectoryOutcomeChanged(Exception):
         self.cohort_index = cohort_index
 
 
-@dataclass(frozen=True, slots=True)
-class MonthTrajectory:
-    """The monthly values returned for one month."""
-
-    date: date
-    wealth: Decimal
-    withdrawal: Decimal | None
-    drawdown: float | None
-    equity_weight: Decimal | None
-    loan: Decimal | None
-    net_worth: Decimal | None
-
-
-@dataclass(frozen=True, slots=True)
-class CohortTrajectory:
-    """The outcome and monthly values of one cohort."""
-
-    cohort_index: int
-    cohort_date: date
-    outcome: UnitOutcome
-    months: tuple[MonthTrajectory, ...]
-
-
 def calculate_trajectories(
     connect: Callable[[], AbstractContextManager[psycopg.Connection]],
     settings: Settings,
     run_uuid: UUID,
     configuration_index: int,
     cohorts: range,
-) -> tuple[CohortTrajectory, ...]:
+) -> list[CohortAnswer]:
     """Calculate the trajectories of one configuration over a range of cohorts.
 
     ``configuration_index`` and ``cohorts``, a range of step 1, are not negative. ``connect``
@@ -115,7 +91,7 @@ def _calculate(
     run_uuid: UUID,
     configuration_index: int,
     cohorts: range,
-) -> tuple[CohortTrajectory, ...]:
+) -> list[CohortAnswer]:
     # Release the connection before the calculation, which can take a long time and much memory.
     with connect() as connection:
         study = open_run_study(connection, run_uuid, settings.data_dir)
@@ -147,34 +123,35 @@ def _calculate(
         raise TrajectoryUnavailable(missing)
 
     with _CALCULATION_LOCK:
-        result: list[CohortTrajectory] = []
+        result: list[CohortAnswer] = []
         for trajectory in run_trajectories(study, cohorts, configuration_index):
             index = trajectory.outcome.cohort_index
             if trajectory.outcome != stored_by_cohort[index]:
                 raise TrajectoryOutcomeChanged(index)
             result.append(
-                CohortTrajectory(
-                    cohort_index=index,
-                    cohort_date=cohort_dates[index],
-                    outcome=trajectory.outcome,
-                    months=tuple(_month(month) for month in trajectory.months),
-                )
+                {
+                    "cohort_index": index,
+                    "cohort_date": cohort_dates[index].isoformat(),
+                    "outcome": outcome_fields(trajectory.outcome),
+                    "months": [_month(month) for month in trajectory.months],
+                }
             )
-    return tuple(result)
+    return result
 
 
-def _month(month: MonthlyResult) -> MonthTrajectory:
+def _month(month: MonthlyResult) -> MonthAnswer:
     debt = month.debt_snapshot
     withdrawal = month.withdrawal_decision
-    return MonthTrajectory(
-        date=month.date,
-        wealth=_portfolio_value(month),
-        withdrawal=None if withdrawal is None else withdrawal.nominal_amount.amount,
-        drawdown=month.drawdown,
-        equity_weight=_equity_weight(month.allocation),
-        loan=None if debt is None else debt.loan_balance,
-        net_worth=None if debt is None else debt.net_worth,
-    )
+    equity_weight = _equity_weight(month.allocation)
+    return {
+        "date": month.date.isoformat(),
+        "wealth": str(_portfolio_value(month)),
+        "withdrawal": None if withdrawal is None else str(withdrawal.nominal_amount.amount),
+        "drawdown": month.drawdown,
+        "equity_weight": None if equity_weight is None else str(equity_weight),
+        "loan": None if debt is None else str(debt.loan_balance),
+        "net_worth": None if debt is None else str(debt.net_worth),
+    }
 
 
 def _portfolio_value(month: MonthlyResult) -> Decimal:

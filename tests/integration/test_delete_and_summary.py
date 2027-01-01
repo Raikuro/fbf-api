@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from fbf.core import OpenStudy, run_cohort_batch
 
-from fbf.api import app as app_module, trajectories
+from fbf.api import app as app_module, exports, trajectories
 from fbf.api.app import create_app
 from fbf.api.database import connect, snapshot
 from fbf.api.queue import BatchLost, claim_batch, save_batch
@@ -225,6 +225,8 @@ def test_a_reader_sees_a_run_whole_or_not_at_all(
         ("/outcomes", app_module, "get_cohorts"),
         ("/highest-rates?target=0.95", app_module, "find_highest_rates"),
         ("/trajectories?configuration_index=0&first_cohort=0", trajectories, "get_cohorts"),
+        ("/summary.csv", exports, "summarize_results"),
+        ("/outcomes.csv", exports, "get_cohorts"),
     ],
 )
 def test_each_route_answers_whole_when_the_run_is_deleted_meanwhile(
@@ -248,5 +250,5 @@ def test_each_route_answers_whole_when_the_run_is_deleted_meanwhile(
         assert whole.status_code == 200
         monkeypatch.setattr(module, reader, delete_after)
         during = client.get(f"/runs/{run.uuid}{path}")
-        assert (during.status_code, during.json()) == (200, whole.json())
+        assert (during.status_code, during.content) == (200, whole.content)
         assert client.get(f"/runs/{run.uuid}").status_code == 404
