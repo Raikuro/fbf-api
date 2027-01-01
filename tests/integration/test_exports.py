@@ -12,7 +12,7 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from functools import partial
-from http.client import IncompleteRead
+from http.client import HTTPResponse, IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError
 from uuid import UUID, uuid4
@@ -27,7 +27,7 @@ from fbf.api import exports
 from fbf.api.app import create_app
 from fbf.api.database import connect
 from fbf.api.queue import claim_batch, save_batch
-from fbf.api.runs import Run, delete_run, get_run
+from fbf.api.runs import Run, delete_run, get_run, list_outcomes
 from fbf.api.settings import Settings
 from tests.support import (
     create_run,
@@ -211,10 +211,9 @@ def test_the_simulations_are_read_as_they_are_sent(
     run = _completed(connection, settings)
     monkeypatch.setattr(exports, "_PAGE", 2)
     pages: list[int] = []
-    original = exports.list_outcomes
 
     def counted(*args: object, **kwargs: object) -> object:
-        page = original(*args, **kwargs)  # type: ignore[arg-type]
+        page = list_outcomes(*args, **kwargs)  # type: ignore[arg-type]
         pages.append(len(page))
         return page
 
@@ -279,9 +278,9 @@ def _slow_server(settings: Settings, tmp_path: Path) -> Iterator[str]:
         yield base
 
 
-def _open(base: str, uuid: UUID) -> urllib.request.addinfourl:
+def _open(base: str, uuid: UUID) -> HTTPResponse:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    response: urllib.request.addinfourl = opener.open(
+    response: HTTPResponse = opener.open(
         f"{base}/runs/{uuid}/outcomes.csv", timeout=30
     )
     return response
