@@ -20,8 +20,9 @@ and Numba, which it does not use.
 1. `POST /runs` and `POST /estimates` accept the content of a study as JSON, with the capital, and `/estimates` returns its
    definition and the number of configurations. The form of the UI needs nothing else from Core: it already applies the edits itself.
 2. A route that compares the configurations of a run, for `fbf compare`.
-3. The clients read the YAML, send it, and no longer install Core.
-4. Then `fbf-api` is the only user of Core, and both can share one repository with two packages, so that one change does not need
+3. The 101 rates of a search are in `optimize_command.py:16` of the CLI and `optimization_service.py:135-137` of the UI: the service gives them.
+4. The clients read the YAML, send it, and no longer install Core.
+5. Then `fbf-api` is the only user of Core, and both can share one repository with two packages, so that one change does not need
    two repositories. The tests of Core still run without Docker.
 
 ## Risks
