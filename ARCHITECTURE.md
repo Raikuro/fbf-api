@@ -48,7 +48,7 @@ need. They are listed in [`README.md`](README.md#settings).
 | `worker.py` | One worker process |
 | `supervisor.py` | Which workers to start and stop |
 | `trajectories.py` | Monthly values, calculated on request |
-| `exports.py` | The summary and the simulations of a completed run as CSV (D011) |
+| `exports.py` | The summary and the simulations of a completed run as CSV (D012) |
 | `app.py` | HTTP routes and their errors, with no SQL |
 | `answers.py` | Types of the JSON answers, and how to build them |
 | `middleware.py` | Checks of D005, limit of the body, and unexpected errors |

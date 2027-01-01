@@ -15,7 +15,7 @@ same number. When it no longer applies, delete it. Git keeps the old text.
 | D008 | [Settings in one file](#d008-settings-in-one-file) |
 | D009 | [The directory of the database](#d009-the-directory-of-the-database) |
 | D010 | [Only PostgreSQL in Docker](#d010-only-postgresql-in-docker) |
-| D011 | [The service writes the CSV](#d011-the-service-writes-the-csv) |
+| D012 | [The service writes the CSV](#d012-the-service-writes-the-csv) |
 
 ---
 
@@ -244,7 +244,7 @@ The supervisor works as process 1, and ends in less than half a second with `doc
 
 ---
 
-## D011. The Service Writes the CSV
+## D012. The Service Writes the CSV
 
 **Decision:** `/runs/{uuid}/summary.csv` and `/runs/{uuid}/outcomes.csv` give a completed run as CSV, and the clients save
 those bytes. The simulations are read a page at a time, from one snapshot, and sent in chunks. A body that cannot be sent
