@@ -15,6 +15,7 @@ same number. When it no longer applies, delete it. Git keeps the old text.
 | D008 | [Settings in one file](#d008-settings-in-one-file) |
 | D009 | [The directory of the database](#d009-the-directory-of-the-database) |
 | D010 | [Only PostgreSQL in Docker](#d010-only-postgresql-in-docker) |
+| D011 | [One worker for each core](#d011-one-worker-for-each-core) |
 
 ---
 
@@ -82,7 +83,7 @@ the results of both. After such a change, run the study again instead of resumin
 **Decision:** One permanent supervisor starts the workers. A worker is a process that runs many batches
 of a single run and ends when none is left. Runs are served in order of arrival: a later run gets
 workers only when the earlier ones have no batch waiting. The number of workers follows from the memory
-estimate of the run, the memory limit of the service, and the processors.
+estimate of the run, the memory limit of the service, and the cores (D011).
 
 Each worker has a hard memory limit, which is its estimate, applied to its private memory with
 `RLIMIT_DATA`. It runs with one thread. An allocation over the limit fails, and the run fails saying that
@@ -234,9 +235,31 @@ longer for one batch. Turning off the filter of system calls changes nothing.
 
 **If this changes,** the image needs these:
 
-- `cpuset`, not `--cpus`. With `--cpus 4`, Python still counts 16 processors, and the service would start 16 workers.
+- `cpuset`, not `--cpus`. With `--cpus 4`, the service still counts the 8 cores of the computer, and would start 8 workers.
 - `memory_limit_mb` in its settings: the default is half of the memory of the computer, not of the limit of the container.
 - `network_mode: host`, because the server listens only on 127.0.0.1 (D005).
 - `NUMBA_CACHE_DIR` in a volume, and a base image of Debian, because Numba has no packages for Alpine.
 
 The supervisor works as process 1, and ends in less than half a second with `docker stop`.
+
+---
+
+## D011. One Worker for Each Core
+
+**Decision:** By default, the service starts at most one worker for each core that the process may use, even if a core has two threads.
+Without the topology of the processor in `/sys`, it counts threads. `max_workers` sets another number.
+
+**Why:** On 8 cores with two threads each, 16 workers save 1 second in the largest study, and use twice the memory. Measured on
+2027-01-01, mean of two runs, or of three for `ern_grid` with 8 workers, with equal results:
+
+| Workers | `ern_grid`, 313,020 simulations | `ern_success_grid_2016`, 6,573,420 simulations | Memory of the workers and the supervisor in the second, MiB |
+|---:|---:|---:|---:|
+| 8 | 4.0 s | 41.1 s | 980 |
+| 10 | 4.1 s | 40.0 s | 1,170 |
+| 12 | 4.2 s | 39.8 s | 1,389 |
+| 16 | 4.0 s | 40.1 s | 1,850 |
+
+The cores are the limit, and not the database: the engine alone, in processes without the service, is only 4 % faster with 16 than
+with 8.
+
+**Alternative rejected:** 12 workers, 3 % faster in the largest study, with 40 % more memory. It is a number of this computer, and not a rule.
