@@ -18,6 +18,7 @@ same number. When it no longer applies, delete it. Git keeps the old text.
 | D011 | [One worker for each core](#d011-one-worker-for-each-core) |
 | D012 | [The service writes the CSV](#d012-the-service-writes-the-csv) |
 | D013 | [Groups by the market at the start](#d013-groups-by-the-market-at-the-start) |
+| D014 | [The service reads the studies](#d014-the-service-reads-the-studies) |
 
 ---
 
@@ -298,3 +299,24 @@ simulations, 1.6 s for 416 cohorts and 6.2 s for all 1,739, with the database in
 
 **Alternatives rejected:** Named groups, and saving the figures of each group. Calculating the states when a
 group is asked, which needs the data and the version of Core with which the run was created.
+
+---
+
+## D014. The Service Reads the Studies
+
+**Decision:** The clients do not interpret studies. They turn a study file into JSON and send it to
+`POST /definitions`, which gives back the definition that `/estimates` and `/runs` take, and the study as
+Core understood it. `GET /runs/{uuid}/study` gives the study of a run. Decimals are texts in these
+answers, as money is in the others. The rates of a search are defined here, once.
+
+**Why:** A client with its own Core could read a study differently from the Core that runs it, and had to
+install NumPy and Numba, which it did not use. A client needs what Core understood before it runs
+anything, to show, edit, and export a study.
+
+**Alternative rejected:** `/runs` and `/estimates` taking a study or a definition. Their body is the
+definition text as it is, which identifies a run by its hash; two kinds of body would need a rule to
+tell them apart, and a client would still need another route to read a study without running it.
+
+**Consequences:** Loading a study needs the service running, but neither its database nor its data.
+
+**Tests:** `tests/integration/test_definitions.py`.

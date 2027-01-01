@@ -16,6 +16,8 @@ clients (fbf-cli, fbf-ui) ──HTTP──► fbf-api ──► fbf-core
 
 * Dependencies point only towards Core, which never imports `fbf-api`.
 * Only `fbf-api` opens the database. Clients use HTTP.
+* The clients do not interpret studies: they read their files and send the content to the service,
+  whose Core reads it (D014).
 * Production code imports only `fbf.core` (Tier 1) and the Tier 2 modules listed in
   `tests/contract/test_boundaries.py`.
 
@@ -26,7 +28,7 @@ batch, calculates trajectories, and finds the highest withdrawal rate of a compl
 
 | Process | Command | What it does |
 |---|---|---|
-| Server | `fbf-api serve` | Answers HTTP on `127.0.0.1` only. Validates and stores a study, and reads the state and the results (D005) |
+| Server | `fbf-api serve` | Answers HTTP on `127.0.0.1` only. Reads, validates, and stores a study, and reads the state and the results (D005) |
 | Supervisor | `fbf-api work` | Starts and watches the workers. Only one for each database |
 | Worker | started by the supervisor | Runs the batches of one run, one after another |
 | PostgreSQL | `docker compose up -d` | Holds the studies, the queue, and the results |
@@ -42,6 +44,7 @@ need. They are listed in [`README.md`](README.md#settings).
 | Module | Contents |
 |---|---|
 | `settings.py` | Settings, read from `fbf-api.toml`, and the database URL, from the environment |
+| `definitions.py` | A study as JSON to a definition of Core, and back (D014) |
 | `schema.sql`, `database.py` | Tables, the connection that creates or checks them, and the pool of the server |
 | `runs.py` | Runs: create, read, list, pause, cancel, resume, delete, and their results |
 | `start_states.py` | Conditions on the market at the start, and the cohorts that meet them (D013) |
