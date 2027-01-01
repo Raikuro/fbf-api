@@ -17,6 +17,7 @@ same number. When it no longer applies, delete it. Git keeps the old text.
 | D010 | [Only PostgreSQL in Docker](#d010-only-postgresql-in-docker) |
 | D011 | [One worker for each core](#d011-one-worker-for-each-core) |
 | D012 | [The service writes the CSV](#d012-the-service-writes-the-csv) |
+| D013 | [Groups by the market at the start](#d013-groups-by-the-market-at-the-start) |
 
 ---
 
@@ -279,3 +280,21 @@ a limit slow clients could leave none for the other requests. A run deleted whil
 
 **Alternatives rejected:** A connection for each page, because the pages could then come from different states. A file in
 the server that is downloaded when it is ready, because it would have to be kept and removed.
+
+---
+
+## D013. Groups by the Market at the Start
+
+**Decision:** A run saves the CAPE and the distance from the peak of each cohort when it is created. A question
+for its results or highest rates gives its own conditions on them, and the service calculates the figures of the
+chosen cohorts from the outcomes, without saving them. A database of version 2 is upgraded when it is opened.
+
+**Why:** The limits belong to the question: a CAPE of exactly 20 is high in one article and low in another
+(D054 of `fbf-core`), so the service has no named groups. Upgrading only adds two columns, and keeps the saved
+runs, which cost time to run again; those runs have no states, and answer only for all their cohorts. There
+are too many possible groups to save them all, and one takes seconds at most: on 2027-01-01, with 6,573,420
+simulations, 1.6 s for 416 cohorts and 6.2 s for all 1,739, with the database in memory. Comparisons are of
+`Decimal`, in the service, so a value at a limit is not moved by `float`.
+
+**Alternatives rejected:** Named groups, and saving the figures of each group. Calculating the states when a
+group is asked, which needs the data and the version of Core with which the run was created.

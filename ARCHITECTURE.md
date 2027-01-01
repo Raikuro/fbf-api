@@ -44,6 +44,7 @@ need. They are listed in [`README.md`](README.md#settings).
 | `settings.py` | Settings, read from `fbf-api.toml`, and the database URL, from the environment |
 | `schema.sql`, `database.py` | Tables, the connection that creates or checks them, and the pool of the server |
 | `runs.py` | Runs: create, read, list, pause, cancel, resume, delete, and their results |
+| `start_states.py` | Conditions on the market at the start, and the cohorts that meet them (D013) |
 | `queue.py` | Batches: claim, save, fail, and return to the queue |
 | `worker.py` | One worker process |
 | `supervisor.py` | Which workers to start and stop |
@@ -59,7 +60,7 @@ need. They are listed in [`README.md`](README.md#settings).
 | Table | One row for each |
 |---|---|
 | `studies` | Study definition, by its hash: the canonical text of `StudyDefinition` |
-| `runs` | Run: UUID, state, data hash, Core version, plan of batches and workers, cohort dates, and configurations |
+| `runs` | Run: UUID, state, data hash, Core version, plan of batches and workers, cohort dates, the state of the market at the start of each cohort, and configurations |
 | `batches` | Range of cohorts of a run: state, deaths of its workers, current worker and token, and error |
 | `outcomes` | Simulation: the fields of Core's `UnitOutcome`, and nothing that the study already says |
 | `summaries` | Configuration of a completed run: its figures, calculated once from `outcomes` (D002) |
@@ -67,8 +68,9 @@ need. They are listed in [`README.md`](README.md#settings).
 Monthly values are not stored. They are calculated again for one configuration, and their outcomes are
 compared with the stored ones, because another version of Core could give others.
 
-`schema_version` has a single row. An empty database gets the tables. One with another schema version, or
-with the tables of another program, is refused. There are no migrations while no version is published.
+`schema_version` has a single row. An empty database gets the tables, and one of version 2 is upgraded
+(D013). One with another schema version, or with the tables of another program, is refused. There are no
+other migrations while no version is published.
 
 ## 5. Life of a Run
 

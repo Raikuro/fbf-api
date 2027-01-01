@@ -6,7 +6,7 @@ before its batches, as those of ``queue`` do, so two of them never wait for each
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -23,6 +23,7 @@ from fbf.core import (
     StudyDefinition,
     UnitOutcome,
     __version__ as core_version,
+    cohort_start_states,
     estimate_memory,
     highest_withdrawal_rates,
     open_study,
@@ -35,6 +36,7 @@ from psycopg.rows import namedtuple_row
 from psycopg.types.json import Json
 
 from fbf.api.settings import Settings
+from fbf.api.start_states import Condition, choose_cohorts
 
 type RunState = Literal["queued", "running", "paused", "completed", "failed", "cancelled"]
 type ParameterValue = int | bool | str
@@ -64,6 +66,16 @@ class RunStateError(Exception):
         super().__init__(f"run {uuid} is {state}, so it cannot be {action}")
         self.uuid = uuid
         self.state = state
+
+
+class StartStatesMissing(Exception):
+    """The run was saved without the state of the market at the start of its cohorts."""
+
+    def __init__(self, uuid: UUID) -> None:
+        super().__init__(
+            f"run {uuid} was saved without the state of the market at the start of its cohorts. "
+            "Run the study again"
+        )
 
 
 class RunStudyChanged(Exception):
@@ -110,8 +122,9 @@ class ConfigurationSummary:
 class RunSummary:
     """Results of a run by configuration. While ``complete`` is false, they lack simulations.
 
-    A complete run has ``cohorts`` simulations in every configuration. Before the first batch is
-    saved, ``configurations`` is empty.
+    ``cohorts`` are those that the results cover: all, or those chosen by conditions. A complete
+    run has that many simulations in every configuration. Configurations without saved
+    simulations are not in ``configurations``.
     """
 
     complete: bool
@@ -132,6 +145,7 @@ def create_run(connection: psycopg.Connection, study: OpenStudy, settings: Setti
         {name: parameter_value(value) for name, value in configuration.items()}
         for configuration in study.param_configs
     ]
+    start_states = cohort_start_states(study)
     with connection.transaction():
         connection.execute(
             "INSERT INTO studies (definition_hash, name, definition) VALUES (%s, %s, %s)"
@@ -143,8 +157,9 @@ def create_run(connection: psycopg.Connection, study: OpenStudy, settings: Setti
             WITH run AS (
                 INSERT INTO runs (
                     uuid, definition_hash, data_hash, core_version, currency, cohort_dates,
-                    configurations, units, run_bytes, batch_units, worker_bytes, workers
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    configurations, units, run_bytes, batch_units, worker_bytes, workers,
+                    start_capes, start_drawdowns
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
             )
             INSERT INTO batches (run_id, batch_index, first_cohort, end_cohort)
@@ -165,6 +180,8 @@ def create_run(connection: psycopg.Connection, study: OpenStudy, settings: Setti
                 estimate.batch_units,
                 plan.worker_bytes,
                 plan.workers,
+                [state.cape for state in start_states],
+                [state.drawdown for state in start_states],
                 [batch.start for batch in batches],
                 [batch.stop for batch in batches],
             ],
@@ -390,6 +407,9 @@ _SUMMARIZE = """
     FROM outcomes WHERE run_id = %s
     GROUP BY run_id, configuration_index
 """
+_SUMMARIZE_COHORTS = _SUMMARIZE.replace(
+    "WHERE run_id = %s", "WHERE run_id = %s AND cohort_index = ANY(%s::smallint[])"
+)
 
 
 def store_summary(connection: psycopg.Connection, uuid: UUID) -> None:
@@ -413,8 +433,28 @@ def store_summary(connection: psycopg.Connection, uuid: UUID) -> None:
         )
 
 
-def summarize_results(connection: psycopg.Connection, uuid: UUID) -> RunSummary:
-    """Return the saved results of each configuration, and whether the run is complete."""
+def _chosen_cohorts(
+    connection: psycopg.Connection, uuid: UUID, conditions: Sequence[Condition]
+) -> list[int]:
+    row = connection.execute(
+        "SELECT start_capes, start_drawdowns FROM runs WHERE uuid = %s", [uuid]
+    ).fetchone()
+    if row is None:
+        raise RunNotFound(uuid)
+    capes, drawdowns = row
+    if drawdowns is None:
+        raise StartStatesMissing(uuid)
+    return choose_cohorts(conditions, capes, drawdowns)
+
+
+def summarize_results(
+    connection: psycopg.Connection, uuid: UUID, conditions: Sequence[Condition] = ()
+) -> RunSummary:
+    """Return the saved results of each configuration, and whether the run is complete.
+
+    With ``conditions``, they are those of the cohorts that meet all of them, calculated from
+    their outcomes and not saved. Raises ``StartStatesMissing`` or ``NoCohortMatches``.
+    """
     # The state is read before the outcomes. In the other order, a run that ends in between would
     # give incomplete results as complete.
     row = connection.execute(
@@ -426,13 +466,20 @@ def summarize_results(connection: psycopg.Connection, uuid: UUID) -> RunSummary:
         raise RunNotFound(uuid)
     run_id, complete, cohorts, currency_code = row
     currency = Currency(currency_code)
-    rows = connection.execute(
-        "SELECT * FROM summaries WHERE run_id = %s ORDER BY configuration_index", [run_id]
-    ).fetchall()
-    if not rows:
+    if conditions:
+        chosen = _chosen_cohorts(connection, uuid, conditions)
+        cohorts = len(chosen)
         rows = connection.execute(
-            _SUMMARIZE + " ORDER BY configuration_index", [run_id]
+            _SUMMARIZE_COHORTS + " ORDER BY configuration_index", [run_id, chosen]
         ).fetchall()
+    else:
+        rows = connection.execute(
+            "SELECT * FROM summaries WHERE run_id = %s ORDER BY configuration_index", [run_id]
+        ).fetchall()
+        if not rows:
+            rows = connection.execute(
+                _SUMMARIZE + " ORDER BY configuration_index", [run_id]
+            ).fetchall()
     # The means are divided here, to the 28 digits of the comparator of Core, because PostgreSQL
     # chooses another number of them.
     return RunSummary(
@@ -472,19 +519,24 @@ def summarize_results(connection: psycopg.Connection, uuid: UUID) -> RunSummary:
 
 
 def find_highest_rates(
-    connection: psycopg.Connection, uuid: UUID, target: Decimal
+    connection: psycopg.Connection,
+    uuid: UUID,
+    target: Decimal,
+    conditions: Sequence[Condition] = (),
 ) -> tuple[tuple[HighestRate, ...], list[int], int]:
     """Return the highest withdrawal rates of a completed run that reach a target (D006).
 
-    With them go the successes of each configuration, and the simulations of each one.
+    With them go the successes of each configuration, and the simulations of each one: those of
+    the cohorts that meet the ``conditions``, as in ``summarize_results``.
     """
     run = get_run(connection, uuid)
     if run.state != "completed":
         raise RunIncomplete(uuid, run.state)
     configurations = get_configurations(connection, uuid)
-    cohorts = len(get_cohorts(connection, uuid))
+    summary = summarize_results(connection, uuid, conditions)
+    cohorts = summary.cohorts
     successes = [0] * len(configurations)
-    for item in summarize_results(connection, uuid).configurations:
+    for item in summary.configurations:
         successes[item.configuration_index] = item.successes
     found = highest_withdrawal_rates(configurations, successes, cohorts, target)
     return found, successes, cohorts

@@ -72,6 +72,7 @@ from fbf.api.runs import (
     RunState,
     RunStateError,
     RunStudyChanged,
+    StartStatesMissing,
     cancel_run,
     create_run,
     delete_run,
@@ -89,6 +90,7 @@ from fbf.api.runs import (
     summarize_results,
 )
 from fbf.api.settings import Settings
+from fbf.api.start_states import MalformedCondition, NoCohortMatches, parse_conditions
 from fbf.api.trajectories import (
     TrajectoriesBusy,
     TrajectoryOutcomeChanged,
@@ -118,6 +120,14 @@ _DEFINITION_BODY: dict[str, Any] = {
         },
     }
 }
+
+_Start = Annotated[
+    list[str] | None,
+    Query(
+        description="A condition on the market at the start, such as `cape>20`, `cape=none`, or "
+        "`drawdown<=0.1`, a fraction of the highest level. Repeated, all must hold."
+    ),
+]
 
 _CSV = "text/csv; charset=utf-8"
 _CSV_ANSWER: dict[int | str, dict[str, Any]] = {200: {"content": {"text/csv": {}}}}
@@ -298,6 +308,18 @@ def create_app(settings: Settings) -> FastAPI:
     async def run_incomplete(_: Request, error: RunIncomplete) -> JSONResponse:
         return _error_response(409, "run_incomplete", str(error))
 
+    @app.exception_handler(MalformedCondition)
+    async def malformed_condition(_: Request, error: MalformedCondition) -> JSONResponse:
+        return _error_response(422, "validation_error", str(error))
+
+    @app.exception_handler(NoCohortMatches)
+    async def no_cohort_matches(_: Request, error: NoCohortMatches) -> JSONResponse:
+        return _error_response(422, "no_matching_cohorts", str(error))
+
+    @app.exception_handler(StartStatesMissing)
+    async def start_states_missing(_: Request, error: StartStatesMissing) -> JSONResponse:
+        return _error_response(409, "no_start_states", str(error))
+
     @app.exception_handler(TrajectoryUnavailable)
     async def trajectory_unavailable(_: Request, error: TrajectoryUnavailable) -> JSONResponse:
         return _error_response(409, "trajectories_not_available", str(error))
@@ -430,11 +452,16 @@ def create_app(settings: Settings) -> FastAPI:
         return Response(content=text, media_type="application/json")
 
     @app.get("/runs/{uuid}/results")
-    def get_results_route(request: Request, uuid: UUID) -> ResultsAnswer:
+    def get_results_route(
+        request: Request, uuid: UUID, start: _Start = None
+    ) -> ResultsAnswer:
+        """The figures of each configuration, over all the cohorts or those that meet `start`."""
+        conditions = parse_conditions(start or ())
         with _database(request) as connection:
-            store_summary(connection, uuid)
+            if not conditions:
+                store_summary(connection, uuid)
             with snapshot(connection):
-                summary = summarize_results(connection, uuid)
+                summary = summarize_results(connection, uuid, conditions)
                 configurations = get_configurations(connection, uuid)
                 currency = get_currency(connection, uuid)
         return results_answer(summary, configurations, currency)
@@ -444,17 +471,23 @@ def create_app(settings: Settings) -> FastAPI:
         request: Request,
         uuid: UUID,
         target: Annotated[Decimal, Query(gt=0, le=1, max_digits=7, decimal_places=6)],
+        start: _Start = None,
     ) -> HighestRatesAnswer:
         """Highest withdrawal rate of a completed run that a share of the cohorts survives.
 
         There is one for each combination of the other parameters: the highest of the rates in the
         study for which it and every lower one reach `target`, such as 0.95. It is null if not even
-        the lowest does. `next_rate` is the lowest that does not, and is null if all do.
+        the lowest does. `next_rate` is the lowest that does not, and is null if all do. With
+        `start`, the share is that of the cohorts that meet it.
         """
+        conditions = parse_conditions(start or ())
         with _database(request) as connection:
-            store_summary(connection, uuid)
+            if not conditions:
+                store_summary(connection, uuid)
             with snapshot(connection):
-                rates, successes, cohorts = find_highest_rates(connection, uuid, target)
+                rates, successes, cohorts = find_highest_rates(
+                    connection, uuid, target, conditions
+                )
         return highest_rates_answer(target, rates, successes, cohorts)
 
     @app.get("/runs/{uuid}/outcomes")

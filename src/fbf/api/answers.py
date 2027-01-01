@@ -94,6 +94,7 @@ class ConfigurationAnswer(TypedDict):
 
 class ResultsAnswer(TypedDict):
     complete: bool
+    cohorts: int
     configurations: list[ConfigurationAnswer]
 
 
@@ -108,6 +109,7 @@ class HighestRateAnswer(TypedDict):
 
 class HighestRatesAnswer(TypedDict):
     target: str
+    cohorts: int
     rates: list[HighestRateAnswer]
 
 
@@ -215,7 +217,7 @@ def results_answer(
                 "currency": currency.value,
             }
         )
-    return {"complete": summary.complete, "configurations": items}
+    return {"complete": summary.complete, "cohorts": summary.cohorts, "configurations": items}
 
 
 def highest_rates_answer(
@@ -224,6 +226,7 @@ def highest_rates_answer(
     """``successes`` are those of each configuration, out of ``cohorts`` simulations."""
     return {
         "target": str(target),
+        "cohorts": cohorts,
         "rates": [
             {
                 "parameters": {
