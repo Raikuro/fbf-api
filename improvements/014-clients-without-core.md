@@ -1,6 +1,6 @@
 # 014 - Clients Without Core
 
-- **Status:** in progress
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-31
@@ -23,7 +23,7 @@ and Numba, which it does not use.
 2. `fbf compare` orders the figures that the service gives, without the comparator of Core, which then has no use.
 3. The clients read the YAML, send it, and no longer install Core. The UI shows the version of Core of the service.
 4. Then `fbf-api` is the only user of Core, and both can share one repository with two packages, so that one change does not need
-   two repositories. The tests of Core still run without Docker. It changes the repositories in GitHub: ask the owner before.
+   two repositories. The tests of Core still run without Docker. It changes the repositories in GitHub: ask the owner before. Not done: the question is in `fbf-core/HANDOFF.md`.
 
 ## Risks
 
@@ -33,6 +33,6 @@ and Numba, which it does not use.
 
 ## Acceptance criteria
 
-- [ ] The clients do not install `fbf-core`, and read every shipped study with an equal definition
-- [ ] The form loads, edits, and exports as today with the service running, and says so when it is stopped
-- [ ] A decision records the order and why one package was rejected
+- [x] The clients do not install `fbf-core`, and read every shipped study with an equal definition
+- [x] The form loads, edits, and exports as today with the service running, and says so when it is stopped
+- [x] A decision records the order and why one package was rejected
