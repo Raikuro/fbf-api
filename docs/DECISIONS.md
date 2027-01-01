@@ -35,7 +35,7 @@ they do not suit a queue or frequent small writes. Redis and Airflow, because th
 this volume does not need.
 
 **Consequence:** A PostgreSQL server must be running, also for the tests, which start an empty one and
-remove it. Databases of the SQLite repository of Core are not migrated: run their studies again.
+remove it.
 
 ---
 
@@ -64,13 +64,14 @@ the run locked for those seconds, which stops the supervisor and a cancellation,
 finished batch. If that worker dies, the first reader saves them. A run that is not completed is always calculated.
 
 A run that has ended can be deleted, which takes 3 seconds for the largest one. PostgreSQL uses the space again for
-other runs, but does not return it to the disk. The deletion locks the run, so the supervisor waits for it if a worker of that run
+other runs. A vacuum gives back to the disk only the empty end of the table, and nothing of the index. The deletion locks the run, so the supervisor waits for it if a worker of that run
 has just ended. A client that lists the runs gets a 404 if the last one of its page is deleted, and starts again. The
 study stays, because another run may share it.
 
 **Alternatives rejected** (measured on 2026-12-31 with 400,000 simulations): binary `COPY` saves less than 0.5 %
 of the time of a run. `double precision` for the wealth saves 7 % of the space, and the sums would not be exact.
-Without the primary key, a batch could be saved twice.
+The primary key stays, although the token already stops a batch from being saved twice: its index serves the pages
+of the outcomes, and it is a second guard.
 
 A run stores the version of Core that it was created with, and no other version runs its batches or its trajectories. A
 hash of the source files of Core was rejected, because a released version always names the same code.
@@ -125,7 +126,7 @@ worker that hangs keeps its run active until somebody cancels it.
 **Alternatives rejected:** Permanent workers shared by all runs, for the reason above. A time limit for a batch,
 because no batch is known to hang, and a wrong limit would stop a correct one. Leases with a
 heartbeat, which are needed only with several supervisors. For the memory limit: polling the resident
-memory, which would stop most of these studies because of the shared files, and would miss a peak between
+memory, which counts the shared files, that are not memory of the worker, and would miss a peak between
 two polls. A cgroup through `systemd-run --user`, which needs a user session of systemd, and kills the worker
 without a message.
 
@@ -155,8 +156,8 @@ same computer could, and those checks stop it.
 ## D006. A Rate Search Is a Study
 
 **Decision:** To search for a withdrawal rate, a client sends a study with a grid of rates, from 0 to 10 % in
-steps of 0.001. `/runs/{uuid}/highest-rates` gives the highest one that reaches a target, only when the run is
-completed. Core calculates it, and D048 of `fbf-core` has the reasons and the measurements.
+steps of 0.001. When the run is completed, `/runs/{uuid}/highest-rates` gives the highest rate for which it and
+every lower one reach a target. Core calculates it, and D048 of `fbf-core` has the reasons and the measurements.
 
 **Why:** A study already has a definition, an estimate, a queue, pause, and resume. One run answers any target.
 
@@ -174,8 +175,8 @@ cohorts and simulations are not limited. Core also limits the size of the texts 
 from a definition of 54 KB, need more than 3 GiB. The largest article study has 3,780. A search for a rate has
 101 for each combination of its other parameters.
 
-**Consequence:** A larger study needs a higher limit. Measured on 2026-12-29, opening one of 252,000 needs
-194 MiB. With 1,739 cohorts, each 10,000 configurations also take about 2 GB in the database (D002).
+**Consequence:** A larger study needs a higher limit. Measured on 2027-01-01, opening one of 252,000 takes
+about 500 MiB. With 1,739 cohorts, each 10,000 configurations also take about 2 GB in the database (D002).
 
 ---
 
@@ -207,7 +208,7 @@ temperatures. The cost is small. The largest study, of 6,573,420 simulations, wa
 | Time of the run | 42.6 and 42.1 s | 43.5 and 42.9 s |
 | Waiting for the disk, added over all the workers | 1.5 and 1.5 s | 3.7 and 3.2 s |
 
-**Limit:** The mount point of a disk exists without the disk, so the directory must be inside it.
+**Limit:** The directory must be inside the disk, not its mount point ([README](../README.md#database)).
 
 **Alternatives rejected:** The short form of a volume in `compose.yaml`, with one setting, because Docker then creates a
 missing directory: without the disk mounted, it would start an empty database on another one. The option that prevents it, in
@@ -273,7 +274,8 @@ with 8.
 
 **Decision:** `/runs/{uuid}/summary.csv` and `/runs/{uuid}/outcomes.csv` give a completed run as CSV, and the clients save
 those bytes. The simulations are read a page at a time, from one snapshot, and sent in chunks. A body that cannot be sent
-whole ends without its last chunk. At most 4 of these answers are sent at once, and one more gets 503 with `Retry-After`.
+whole ends without its last chunk. At most 4 answers of `outcomes.csv` are sent at once, and one more gets 503 with
+`Retry-After`.
 
 **Why:** With one writer, both clients give the same file. A run can have millions of simulations, which do not fit in
 memory. The snapshot and its connection of the pool, of 10, are taken until the client has received the body, so without
@@ -306,16 +308,16 @@ group is asked, which needs the data and the version of Core with which the run 
 
 **Decision:** The clients do not interpret studies. They turn a study file into JSON and send it to
 `POST /definitions`, which gives back the definition that `/estimates` and `/runs` take, and the study as
-Core understood it. `GET /runs/{uuid}/study` gives the study of a run. Decimals are texts in these
-answers, as money is in the others. The rates of a search are defined here, once.
+Core understood it. `GET /runs/{uuid}/study` gives the study of a run. The decimal settings of Core are
+texts in these answers, as money is in the others ([README](../README.md#studies)). The rates of a search are defined here, once.
 
 **Why:** A client with its own Core could read a study differently from the Core that runs it, and had to
 install NumPy and Numba, which it did not use. A client needs what Core understood before it runs
 anything, to show, edit, and export a study.
 
 **Alternative rejected:** `/runs` and `/estimates` taking a study or a definition. Their body is the
-definition text as it is, which identifies a run by its hash; two kinds of body would need a rule to
-tell them apart, and a client would still need another route to read a study without running it.
+definition text as it is, and the hash of its canonical form identifies the study; two kinds of body would
+need a rule to tell them apart, and a client would still need another route to read a study without running it.
 
 **Consequences:** Loading a study needs the service running, but neither its database nor its data.
 

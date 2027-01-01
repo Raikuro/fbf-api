@@ -1,7 +1,11 @@
 # FBF API
 
 Service that runs the studies of the FIRE Backtesting Framework in the background and stores their
-results in PostgreSQL.
+results in PostgreSQL. A study is a set of retirement simulations.
+
+It is an HTTP service on your own computer. It imports `fbf-core`, the Python library that does the
+simulations. The clients `fbf-cli` (commands) and `fbf-ui` (web pages) talk to it over HTTP, and do not
+use Core themselves.
 
 ## Requirements
 
@@ -22,8 +26,8 @@ python3 -m venv .venv
 .venv/bin/pip install -e .
 ```
 
-For the development tools add `.[dev]` instead of `.`. The quality gate is `tools/check.sh`; it starts
-a temporary PostgreSQL server and removes it at the end.
+For the development tools add `.[dev]` instead of `.`. Then run the
+[quality gate](AGENTS.md#quality-gate).
 
 ## Database
 
@@ -84,7 +88,7 @@ text. It needs neither the database nor the data files:
 
 | Field of the body | Default | Meaning |
 |---|---|---|
-| `study` | required | The content of a study file. Numbers are numbers or text |
+| `study` | required | The content of a study file. Whole numbers, such as a horizon in years, are numbers. Other numbers are numbers or text |
 | `initial_wealth` | `"1000000"` | Starting capital in EUR, as text |
 | `search_rates` | `false` | Replace the withdrawal rates by 0 to 10 % in steps of 0.001, to find the highest safe one. A study with `experiments` is refused |
 
@@ -92,7 +96,8 @@ The answer has `definition`, the text that `/estimates` and `/runs` take as it i
 `study_name`; `configurations`, their number; and `study`, the study as Core understood it, with its
 defaults written. In `study`, each decimal setting of Core is a text without exponent, such as `"0.04"`,
 so that no digit is lost, and each date is an ISO text. A client can show them, write them in a YAML study
-file, and send them back: the study reads the same, with the same hash. The values of
+file, and send them back with the same `initial_wealth`: the study reads the same, with the same hash. The
+values of
 `allocation_policy.configurations` keep the type that they were sent with.
 
 A study that Core refuses gets 400 with the code `invalid_definition` and the words of Core. The limit of
@@ -156,7 +161,7 @@ Delete a run that has ended, with all its results. It cannot be undone:
 curl -sS -X DELETE "http://127.0.0.1:8765/runs/$uuid"
 ```
 
-Money and other decimal values are strings in JSON. Times are ISO 8601 with a time zone. To only see
+Money, rates, and shares are strings in JSON, so that no digit is lost; drawdowns are numbers. Times are ISO 8601 with a time zone. To only see
 the size and memory plan of a study, send the same body to `POST /estimates`.
 
 ## Highest Withdrawal Rate
@@ -168,7 +173,9 @@ test, such as 0, 0.001, ... 0.1. When it is completed, ask for any target:
 curl -sS "http://127.0.0.1:8765/runs/$uuid/highest-rates?target=0.95"
 ```
 
-There is one answer for each combination of the other parameters. The precision is the step between the rates.
+The target is above 0 and at most 1. There is one answer for each combination of the other parameters: the
+highest tested rate for which it and every lower one reach the target. The precision is the step between the
+rates.
 
 ## Results by the Market at the Start
 
