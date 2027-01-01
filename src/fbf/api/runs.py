@@ -271,7 +271,7 @@ def list_runs(
 def lock_run(connection: psycopg.Connection, uuid: UUID) -> tuple[int, RunState]:
     """Lock a run until the transaction ends, and return its internal id and its state.
 
-    Every change of a run or its batches starts here, so the changes of a run are made one by one.
+    The changes of one run start here, so they are made one by one.
     """
     row = connection.execute(
         "SELECT id, state FROM runs WHERE uuid = %s FOR UPDATE", [uuid]

@@ -1,7 +1,7 @@
 # FBF API Architecture
 
-`fbf-api` runs studies in the background and stores their results. It is the only entry point to run a
-study: the clients send one, get a run UUID at once, and ask for its state later. The simulation engine
+`fbf-api` runs studies in the background and stores their results. The clients run studies only through
+it: they send one, get a run UUID without waiting for the run, and ask for its state later. The simulation engine
 is `fbf-core`, described in `fbf-core/ARCHITECTURE.md`.
 
 ---
@@ -22,19 +22,20 @@ clients (fbf-cli, fbf-ui) ──HTTP──► fbf-api ──► fbf-core
   `tests/contract/test_boundaries.py`.
 
 `fbf-api` contains no financial calculation. Core opens and splits a study, estimates its memory, runs a
-batch, calculates trajectories, and finds the highest withdrawal rate of a completed run.
+batch, calculates trajectories, and finds the highest withdrawal rate of a completed run. The service only
+summarizes the saved outcomes of each configuration (D002).
 
 ## 2. Processes
 
 | Process | Command | What it does |
 |---|---|---|
-| Server | `fbf-api serve` | Answers HTTP on `127.0.0.1` only. Reads, validates, and stores a study, and reads the state and the results (D005) |
+| Server | `fbf-api serve` | Answers HTTP on `127.0.0.1` only (D005). Reads and stores studies, changes runs, answers their state and results, and calculates trajectories |
 | Supervisor | `fbf-api work` | Starts and watches the workers. Only one for each database |
 | Worker | started by the supervisor | Runs the batches of one run, one after another |
 | PostgreSQL | `docker compose up -d` | Holds the studies, the queue, and the results |
 
-The server and the supervisor share only the database, so either can restart without the other. A run
-sent while there is no supervisor stays `queued`.
+The server and the supervisor talk only through the database, so either can restart without the other
+([README](README.md#run)).
 
 The server and the supervisor read the same settings when they start, and the supervisor gives its workers what they
 need. They are listed in [`README.md`](README.md#settings).
@@ -69,7 +70,7 @@ need. They are listed in [`README.md`](README.md#settings).
 | `summaries` | Configuration of a completed run: its figures, calculated once from `outcomes` (D002) |
 
 Monthly values are not stored. They are calculated again for one configuration, and their outcomes are
-compared with the stored ones, because another version of Core could give others.
+compared with the stored ones, because Core can change without a new version number (D002).
 
 `schema_version` has a single row. An empty database gets the tables, and one of version 2 is upgraded
 (D013). One with another schema version, or with the tables of another program, is refused. There are no
