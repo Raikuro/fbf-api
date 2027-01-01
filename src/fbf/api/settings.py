@@ -15,6 +15,7 @@ from psycopg.conninfo import conninfo_to_dict
 _DEFAULT_FILE = "fbf-api.toml"
 _DEFAULT_PORT = 8765
 _DEFAULT_MAX_CONFIGURATIONS = 10_000
+_TOPOLOGY = Path("/sys/devices/system/cpu")
 _NAMES = {"data_dir", "port", "max_configurations", "memory_limit_mb", "max_workers"}
 
 
@@ -51,12 +52,28 @@ class Settings:
                 values, "memory_limit_mb", _physical_memory_bytes() // 2 // 2**20
             )
             * 2**20,
-            max_workers=_positive(values, "max_workers", os.process_cpu_count() or 1),
+            max_workers=_positive(values, "max_workers", _cores()),
             port=_port(values),
             max_configurations=_positive(
                 values, "max_configurations", _DEFAULT_MAX_CONFIGURATIONS
             ),
         )
+
+
+def _cores() -> int:
+    """Count the cores that this process may use, each one once even if it has two threads (D011).
+
+    Without the topology of the processor, which some systems do not give, count its threads.
+    """
+    threads = os.process_cpu_count() or 1
+    try:
+        cores = {
+            (_TOPOLOGY / f"cpu{number}/topology/thread_siblings_list").read_text(encoding="ascii")
+            for number in os.sched_getaffinity(0)
+        }
+    except (AttributeError, OSError):
+        return threads
+    return min(len(cores), threads)
 
 
 def _physical_memory_bytes() -> int:

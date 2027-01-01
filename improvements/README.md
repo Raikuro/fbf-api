@@ -8,8 +8,7 @@ approves it. Delete a card once it is `done` or `discarded`; Git keeps its text.
 
 | Card | Status | Priority |
 |---|---|---|
-| [014 - Clients without Core](014-clients-without-core.md) | proposed | medium |
-| [015 - Write the CSV export once](015-csv-from-the-service.md) | proposed | low |
-| [016 - One worker for each core, not for each thread](016-workers-by-core.md) | proposed | medium |
+| [014 - Clients without Core](014-clients-without-core.md) | approved | medium |
+| [015 - Write the CSV export once](015-csv-from-the-service.md) | in progress | low |
 
 The next number is 017.

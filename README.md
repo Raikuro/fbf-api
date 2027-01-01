@@ -57,7 +57,7 @@ current directory, or from the path in `FBF_API_CONFIG`. Restart both after chan
 | `port` | 8765 | Port of the server |
 | `max_configurations` | 10,000 | Largest number of configurations of a study (D007) |
 | `memory_limit_mb` | half of the physical memory | MiB for all the workers together |
-| `max_workers` | processors available to the process | Workers at one time |
+| `max_workers` | cores that the process may use (D011) | Workers at one time |
 
 The database URL is not in the file, because it holds the password. It is in the environment variable
 `FBF_API_DATABASE_URL`.

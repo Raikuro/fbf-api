@@ -41,8 +41,35 @@ def test_defaults(tmp_path: Path) -> None:
 
     physical = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     assert 0.49 * physical < settings.memory_limit_bytes <= physical / 2
-    assert settings.max_workers == len(os.sched_getaffinity(0))
+    assert 1 <= settings.max_workers <= len(os.sched_getaffinity(0))
     assert (settings.port, settings.max_configurations) == (8765, 10_000)
+
+
+@pytest.mark.parametrize(
+    ("usable", "expected"),
+    [({0, 1, 2, 3}, 2), ({0, 1}, 2), ({0, 2}, 1), ({3}, 1), ({0, 1, 3}, 2)],
+)
+def test_one_worker_for_each_core_that_the_process_may_use(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, usable: set[int], expected: int
+) -> None:
+    for number, siblings in enumerate(("0,2", "1,3", "0,2", "1,3")):
+        topology = tmp_path / "cpus" / f"cpu{number}" / "topology"
+        topology.mkdir(parents=True)
+        (topology / "thread_siblings_list").write_text(siblings + "\n", encoding="ascii")
+    monkeypatch.setattr("fbf.api.settings._TOPOLOGY", tmp_path / "cpus")
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: usable)
+    monkeypatch.setattr(os, "process_cpu_count", lambda: len(usable))
+
+    assert Settings.load(_environment(tmp_path)).max_workers == expected
+
+
+def test_without_the_topology_each_thread_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("fbf.api.settings._TOPOLOGY", tmp_path / "missing")
+    monkeypatch.setattr(os, "process_cpu_count", lambda: 6)
+
+    assert Settings.load(_environment(tmp_path)).max_workers == 6
 
 
 def test_the_shipped_file_is_found_in_the_current_directory(

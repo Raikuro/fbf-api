@@ -1,6 +1,6 @@
 # 015 - Write the CSV Export Once
 
-- **Status:** proposed
+- **Status:** in progress
 - **Version:** unassigned
 - **Priority:** low
 - **Created:** 2026-12-31
