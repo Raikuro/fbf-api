@@ -18,5 +18,5 @@ max_configurations = 10_000
 # Memory for all the workers together, in MiB. By default, half of the memory of the computer.
 # memory_limit_mb = 8000
 
-# Workers at one time. By default, the cores of the computer, each one once even if it has two threads.
+# Workers at one time. By default, the cores that the process may use, each one once even if it has two threads.
 # max_workers = 8

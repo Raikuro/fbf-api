@@ -1,7 +1,7 @@
 """Batches of the runs: claim, save, fail, and return to the queue.
 
 Every change locks the run first (``runs.lock_run``). Saving writes the outcomes before that lock,
-because it takes longer and does not depend on the run. Nothing else writes outcomes.
+because it takes longer and does not depend on the run. Only deleting a run also changes outcomes.
 """
 
 from __future__ import annotations

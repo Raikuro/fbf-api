@@ -75,9 +75,9 @@ Start one supervisor to run the queued studies, and the server to answer HTTP:
 .venv/bin/fbf-api serve  # in another terminal
 ```
 
-The server listens only on `127.0.0.1`, at `http://127.0.0.1:8765`, with its API documentation at
-`/docs`. It has no authentication and only accepts requests with a local `Host`. The server keeps
-working when PostgreSQL is stopped, and answers again when it returns. A study sent with no supervisor
+The server listens only on `127.0.0.1`, at the port of the settings, `http://127.0.0.1:8765` by default, with its API documentation at
+`/docs`. It has no authentication and only accepts requests with a local `Host`. While PostgreSQL is
+stopped, the server keeps running, answers 503 to what needs the database, and recovers when it returns. A study sent with no supervisor
 running stays `queued`, and `/health` says in `supervisor_running` whether there is one. Closing the terminal of the
 supervisor stops it, unless it was started with `nohup`.
 
