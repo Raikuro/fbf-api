@@ -1,6 +1,6 @@
 # 015 - Write the CSV Export Once
 
-- **Status:** in progress
+- **Status:** done
 - **Version:** unassigned
 - **Priority:** low
 - **Created:** 2026-12-31
@@ -26,5 +26,5 @@ less in the clients and 45 in the service, and about 60 more in it.
 
 ## Acceptance criteria
 
-- [ ] Both clients give the same files as today, from one writer
-- [ ] A stream that is cut is reported as an error
+- [x] Both clients give the same files as today, from one writer
+- [x] A stream that is cut is reported as an error
