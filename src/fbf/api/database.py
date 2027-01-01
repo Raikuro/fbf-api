@@ -15,7 +15,9 @@ from psycopg_pool import ConnectionPool
 
 from fbf.api.settings import Settings
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+# The only older version that is upgraded (D013).
+_UPGRADABLE_VERSION = 2
 
 # Keys of the advisory locks of this service. They are arbitrary, but must not change.
 _SCHEMA_LOCK = 4_602_001
@@ -117,7 +119,7 @@ def connect(database_url: str) -> psycopg.Connection:
 
 
 def prepare_schema(connection: psycopg.Connection) -> None:
-    """Create the tables in an empty database, or check that their version is this one."""
+    """Create the tables in an empty database, upgrade version 2, or check the version."""
     with connection.transaction():
         # Two processes may start at once with an empty database.
         connection.execute("SELECT pg_advisory_xact_lock(%s)", [_SCHEMA_LOCK])
@@ -135,11 +137,17 @@ def prepare_schema(connection: psycopg.Connection) -> None:
         if "schema_version" not in tables:
             raise SchemaError("the database is not empty and was not created by fbf-api")
         found = [version for (version,) in connection.execute("SELECT version FROM schema_version")]
-        if found != [SCHEMA_VERSION]:
+        if found == [_UPGRADABLE_VERSION]:
+            connection.execute(
+                "ALTER TABLE runs ADD COLUMN start_capes numeric[],"
+                " ADD COLUMN start_drawdowns numeric[]"
+            )
+            connection.execute("UPDATE schema_version SET version = %s", [SCHEMA_VERSION])
+        elif found != [SCHEMA_VERSION]:
             raise SchemaError(
                 f"the database has schema version {', '.join(map(str, found)) or 'unknown'}, but "
-                f"this fbf-api needs version {SCHEMA_VERSION}. There are no migrations: use "
-                "another database and run the studies again"
+                f"this fbf-api needs version {SCHEMA_VERSION}, and only upgrades version "
+                f"{_UPGRADABLE_VERSION}. Use another database and run the studies again"
             )
 
 

@@ -145,3 +145,23 @@ curl -sS "http://127.0.0.1:8765/runs/$uuid/highest-rates?target=0.95"
 ```
 
 There is one answer for each combination of the other parameters. The precision is the step between the rates.
+
+## Results by the Market at the Start
+
+`/results` and `/highest-rates` give the figures of the cohorts that start in one state of the market, with
+the parameter `start`, which can be repeated. All the conditions must hold:
+
+```bash
+curl -sS -G "http://127.0.0.1:8765/runs/$uuid/results" --data-urlencode "start=cape>20"
+curl -sS -G "http://127.0.0.1:8765/runs/$uuid/highest-rates" -d target=0.95 \
+  --data-urlencode "start=cape<=20" --data-urlencode "start=drawdown>0.1"
+```
+
+A condition is `cape` or `drawdown`, then `<`, `<=`, `>`, `>=`, or `=`, then a number that is not negative.
+`cape=none` chooses the cohorts without CAPE, such as those that start in projected months; no condition
+with a number chooses them. `drawdown` is the fall of the real equity index from its highest level, as a
+fraction: 0 at the peak, and 0.1 for 10 % below it. A study with one more year of work takes the state at the
+start of the work.
+
+Both answers say in `cohorts` how many cohorts they cover. A condition that no cohort meets is an error. A run
+saved without the state of its cohorts answers only without `start`: to have it, run the study again.

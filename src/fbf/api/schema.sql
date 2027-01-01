@@ -31,7 +31,11 @@ CREATE TABLE runs (
     error           text,
     created_at      timestamptz NOT NULL DEFAULT now(),
     started_at      timestamptz,
-    finished_at     timestamptz
+    finished_at     timestamptz,
+    -- The state of the market at the start of each cohort, in the order of cohort_dates. Both are
+    -- NULL in a run saved without them, and a CAPE is NULL in a month that has none.
+    start_capes     numeric[],
+    start_drawdowns numeric[]
 );
 
 CREATE INDEX runs_unfinished ON runs (id) WHERE state IN ('queued', 'running', 'paused');
