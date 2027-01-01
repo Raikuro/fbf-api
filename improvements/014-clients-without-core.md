@@ -1,6 +1,6 @@
 # 014 - Clients Without Core
 
-- **Status:** proposed
+- **Status:** approved
 - **Version:** unassigned
 - **Priority:** medium
 - **Created:** 2026-12-31
